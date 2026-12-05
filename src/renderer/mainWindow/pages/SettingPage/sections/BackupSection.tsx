@@ -479,6 +479,7 @@ export function BackupSection() {
                 </>
             ) : (
                 <>
+                    <p className="p-setting__note">{t('settings.backup.r2_provider_note')}</p>
                     <SettingRow
                         label={t('settings.backup.r2_endpoint')}
                         control={

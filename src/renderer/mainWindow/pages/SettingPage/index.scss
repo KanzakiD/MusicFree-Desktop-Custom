@@ -152,6 +152,15 @@
         margin-top: var(--space-2);
     }
 
+    // ── 说明段落（可换行，用于解释服务来源）──
+
+    &__note {
+        font-size: var(--text-caption-size);
+        color: var(--color-text-secondary);
+        line-height: var(--text-caption-leading);
+        margin: 0;
+    }
+
     &__action-hint {
         font-size: var(--text-caption-size);
         color: var(--color-text-secondary);
