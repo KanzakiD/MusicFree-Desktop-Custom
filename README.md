@@ -38,6 +38,20 @@
 
 清单和每个坑的成因都写在 [CUSTOM_CHANGES.md](./CUSTOM_CHANGES.md)，合并前请先读它。
 
+### 差异规模（可自行复现）
+
+仓库里已经把上游 `v1.0.0` 拉成了 tag **`upstream-v1.0.0`**，随时可以核对：
+
+```bash
+git diff --shortstat upstream-v1.0.0 HEAD        # 51 文件，+4365 / −606
+git diff --shortstat upstream-v1.0.0 HEAD -- src res   # 只看代码：44 文件，+3538 / −24
+git diff --name-status upstream-v1.0.0 HEAD      # 逐文件状态
+```
+
+其中**新增 14 个文件**：换源核心、换源弹窗、每日推荐、历史推荐、血缘表、壁纸遮罩面板等。
+
+以后上游发新版，`git fetch upstream --tags` 之后 diff 一次，就能分清"我改的"和"上游又动过的"。
+
 ---
 
 ## 构建
