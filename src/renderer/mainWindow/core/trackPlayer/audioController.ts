@@ -93,6 +93,12 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
     private _volumeSilentUntil = 0;
     /** 每次取消淡入淡出自增，旧回调据此失效 */
     private _fadeToken = 0;
+    /** 进行中的淡入淡出目标值（页面隐藏时用它立即结算） */
+    private _fadeTarget: number | null = null;
+    /** 进行中的淡入淡出完成回调（同上） */
+    private _fadeOnDone: (() => void) | null = null;
+    /** 兜底定时器：rAF 因页面不可见/被遮挡而停摆时，保证音量最终能落到目标值 */
+    private _fadeTimer: ReturnType<typeof setTimeout> | null = null;
 
     get playerState(): PlayerState {
         return this._playerState;
@@ -121,6 +127,7 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
         this.audio.preload = 'auto';
         this.audio.controls = false;
         this.bindEvents();
+        document.addEventListener('visibilitychange', this._onVisibilityChange);
     }
 
     setMetadata(musicItem: IMusicItemSlim | IMusic.IMusicItem): void {
@@ -248,6 +255,15 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
 
         // 先让 UI 立刻切到「暂停」，再慢慢把声音收掉
         this.setPlayerState(PlayerState.Paused);
+
+        // 页面隐藏时 rAF 不调度，淡出永远走不完 → 回调不执行，歌反而停不下来。
+        // 这时直接暂停，不追求淡出效果。
+        if (document.visibilityState === 'hidden') {
+            this.audio.pause();
+            this.restoreTargetVolume();
+            return;
+        }
+
         this.fadeVolume(0, FADE_OUT_MS, () => {
             this.audio.pause();
             // 音量复位：下次播放从设定音量淡入，而不是从 0 开始
@@ -293,6 +309,7 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
     }
 
     destroy(): void {
+        document.removeEventListener('visibilitychange', this._onVisibilityChange);
         this.reset();
         this.removeAllListeners();
     }
@@ -359,6 +376,39 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
 
     // ─── 淡入淡出 ───
 
+    /**
+     * 页面变成隐藏（最小化 / 锁屏）时调用。
+     * Chromium 对不可见页面直接停掉 requestAnimationFrame 调度，
+     * 进行中的淡入淡出会停在半路（典型表现：最小化时自动切歌后完全没声音，
+     * 切回窗口才恢复）。这里把音量一次性结算到终点，并补上完成回调。
+     */
+    private _onVisibilityChange = (): void => {
+        if (document.visibilityState === 'hidden') {
+            this.finishFade();
+        }
+    };
+
+    /** 立即把进行中的淡入淡出结算到目标值（rAF 停摆时的兜底路径） */
+    private finishFade(): void {
+        if (!this._isFading || this._fadeTarget === null) return;
+        const target = this._fadeTarget;
+        const onDone = this._fadeOnDone;
+        this._fadeTarget = null;
+        this._fadeOnDone = null;
+        this._fadeToken++;
+        if (this._fadeRaf !== null) {
+            cancelAnimationFrame(this._fadeRaf);
+            this._fadeRaf = null;
+        }
+        if (this._fadeTimer !== null) {
+            clearTimeout(this._fadeTimer);
+            this._fadeTimer = null;
+        }
+        this._isFading = false;
+        this.applyVolume(target);
+        onDone?.();
+    }
+
     /** 内部改音量：期间不向外抛 volumeChange（UI 音量条不应跟着淡入淡出抖动） */
     private applyVolume(volume: number): void {
         this._volumeSilentUntil = performance.now() + 120;
@@ -368,9 +418,15 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
     /** 取消进行中的淡入淡出，并让旧回调失效 */
     private cancelFade(): void {
         this._fadeToken++;
+        this._fadeTarget = null;
+        this._fadeOnDone = null;
         if (this._fadeRaf !== null) {
             cancelAnimationFrame(this._fadeRaf);
             this._fadeRaf = null;
+        }
+        if (this._fadeTimer !== null) {
+            clearTimeout(this._fadeTimer);
+            this._fadeTimer = null;
         }
         this._isFading = false;
     }
@@ -386,7 +442,12 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
         const token = this._fadeToken;
         const start = this.audio.volume;
 
-        if (duration <= 0 || Math.abs(target - start) < 0.001) {
+        // 页面不可见时 rAF 不会调度：直接落值，否则音量会卡在起始值上
+        if (
+            document.visibilityState === 'hidden' ||
+            duration <= 0 ||
+            Math.abs(target - start) < 0.001
+        ) {
             this.applyVolume(target);
             onDone?.();
             return;
@@ -394,6 +455,8 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
 
         const startAt = performance.now();
         this._isFading = true;
+        this._fadeTarget = target;
+        this._fadeOnDone = onDone ?? null;
         const step = (now: number) => {
             if (token !== this._fadeToken) return;
             const t = Math.min(1, (now - startAt) / duration);
@@ -403,16 +466,42 @@ class WebAudioController extends EventEmitter<IAudioControllerEvents> implements
             } else {
                 this._fadeRaf = null;
                 this._isFading = false;
+                this._fadeTarget = null;
+                this._fadeOnDone = null;
+                if (this._fadeTimer !== null) {
+                    clearTimeout(this._fadeTimer);
+                    this._fadeTimer = null;
+                }
                 onDone?.();
             }
         };
         this._fadeRaf = requestAnimationFrame(step);
+        // 兜底：页面虽可见但被完全遮挡时 Chromium 同样会暂停渲染，rAF 不跑，
+        // 光靠 rAF 会让音量停在起点。到点直接结算，保证一定有声。
+        this._fadeTimer = setTimeout(
+            () => {
+                this._fadeTimer = null;
+                if (token === this._fadeToken) this.finishFade();
+            },
+            duration + 200,
+        );
     }
 
     /** 起播：从静音淡入到目标音量（避免上一首的音量残留造成爆音） */
     private startPlayback(): void {
         this.cancelFade();
         this.setPlayerState(PlayerState.Buffering);
+
+        // 页面隐藏（最小化）时不做淡入：rAF 不调度，音量会永远停在 0 → 静默播放。
+        // 直接给目标音量，保证后台自动切歌有声音。
+        if (document.visibilityState === 'hidden') {
+            this.applyVolume(this._targetVolume);
+            this.audio.play().catch(() => {
+                this.restoreTargetVolume();
+            });
+            return;
+        }
+
         this.applyVolume(0);
         this.audio.play().catch(() => {
             // 播放没起来：恢复音量，避免下次真的播起来时没声音

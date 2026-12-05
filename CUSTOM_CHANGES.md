@@ -78,6 +78,16 @@
 - 坑 1：`applyVolume` 的「静默 120ms」**只给淡入淡出的中间帧用**；`setVolume`（用户拖音量条）必须清掉静默，否则受控滑块不更新、会回弹
 - 坑 2：切歌/换源/`prepareTrack`/`reset` 都要 `cancelFade()` + 恢复目标音量，否则新歌从 0 音量开始且没有 play 调用 → 静音
 - 坑 3：淡出中途点播放要检测 `volume < target - 0.01` 并反转淡回，否则会被当成"已在播放"直接 return
+- 坑 4（2026-12-06 修）：**淡入淡出不能只靠 `requestAnimationFrame`**。页面不可见时 Chromium
+  直接停掉 rAF 调度 → 音量永远停在 `applyVolume(0)` 那一步 → 最小化后自动切歌完全没声音，
+  切回窗口才恢复。同理被完全遮挡时也会停摆（此时 `visibilityState` 仍是 `visible`）。
+  三层修法：
+  1. `visibilitychange` → `hidden` 时 `finishFade()` 立刻结算到目标值并补 `onDone`
+  2. `startPlayback` / `pause` 在 `hidden` 时跳过淡入淡出，直接设音量 / 直接 `audio.pause()`
+     （不这么改，后台按暂停时淡出走不完，`audio.pause()` 永远不执行，歌反而停不下来）
+  3. `fadeVolume` 里挂 `setTimeout(duration + 200)` 兜底，任何原因导致 rAF 不跑都能落值
+- 坑 5：主窗口 `webPreferences.backgroundThrottling: false`（`windowManager.ts`）。
+  音乐播放器最小化后本就该继续正常调度，关掉节流能同时解决 rAF 停摆和计时器降频。
 
 ## C7. 网易云每日推荐 + 登录
 

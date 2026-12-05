@@ -387,6 +387,9 @@ class WindowManager implements IWindowManager {
                 nodeIntegration: false,
                 webSecurity: false,
                 sandbox: false,
+                // 最小化时不要节流：否则 rAF 停摆（淡入卡在音量 0 → 后台切歌无声）、
+                // 计时器被降频（进度/自动切歌延迟）。音乐播放器最小化后本就该继续正常跑。
+                backgroundThrottling: false,
             },
             frame: false,
             roundedCorners: FRAMELESS_ROUNDED_CORNERS,
