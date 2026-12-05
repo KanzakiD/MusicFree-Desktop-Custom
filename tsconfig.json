@@ -1,0 +1,26 @@
+{
+    "compilerOptions": {
+        "jsx": "react-jsx",
+        "target": "ES2021",
+        "allowJs": true,
+        "module": "esnext",
+        "skipLibCheck": true,
+        "esModuleInterop": true,
+        "strict": false,
+        "noImplicitAny": true,
+        "sourceMap": true,
+        "moduleResolution": "bundler",
+        "resolveJsonModule": true,
+        "experimentalDecorators": true,
+        "paths": {
+            "@common/*": ["./src/common/*"],
+            "@main/*": ["./src/main/*"],
+            "@renderer/*": ["./src/renderer/*"],
+            "@preload/*": ["./src/preload/*"],
+            "@assets/*": ["./src/assets/*"],
+            "@appTypes/*": ["./src/types/*"],
+            "@infra/*": ["./src/infra/*"]
+        }
+    },
+    "include": ["src/**/*"]
+}

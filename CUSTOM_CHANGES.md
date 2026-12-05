@@ -1,0 +1,133 @@
+# CUSTOM_CHANGES — 本仓库的自定义改动登记表
+
+> **用途**：这个仓库是 MusicFree 1.0.0 官方版 + 一堆本地定制。
+> 上游每次发新版本，都可能把这些文件重写或整个目录删掉（1.0.0 就删过 `core/changeSource/`）。
+> **合并上游之前，先对照本表逐条核对**，缺哪个补哪个，不要凭记忆。
+>
+> 最后更新：2026-12-06
+
+---
+
+## 0. 合版必读：上游已经删过的东西
+
+上游 1.0.0 相对 0.6.x/beta 删掉了以下内容，本仓库全部重新实现过，**合版时极易丢失**：
+
+| 被上游删掉 | 本仓库的替代实现 |
+|---|---|
+| `src/renderer/mainWindow/core/changeSource/` 整个目录 | 已重建（见 C2） |
+| `trackPlayer.tryAutoChangeSource` / `replaceWith` | 已重建（见 C2） |
+| `playQueue.replaceAt` | 已补回（见 C2） |
+| 右键菜单「换源」入口 + `ChangeSourceModal` | 已重建（见 C3） |
+| 配置项 `playMusic.autoChangeSource` | 已补（见 C2） |
+
+---
+
+## C1. 主题壁纸遮罩（亮度 + 毛玻璃）
+
+- `src/infra/themepack/preload/veil.ts` — `applyVeil` / `removeVeil` / `readVeilSetting` / `setVeilSetting`
+- 主题广场里对应两个滑块。层级：`iframe` → `#themepack-veil`（dim + glass 两层）→ `#root`
+- 要点：遮罩挂在 `#root` **之下**，否则会把 UI 一起压暗
+
+## C2. VIP / 试听自动换源（核心功能）
+
+| 文件 | 改动 |
+|---|---|
+| `src/renderer/mainWindow/core/changeSource/index.ts` | **新增**。`findPlayableReplacement` / `isVipOrTrial` / `scoreMatch` / `TRIAL_DURATION_MAX = 60` |
+| `src/renderer/mainWindow/core/trackPlayer/index.ts` | `replaceWith`、`tryAutoChangeSource`、`handlePlayError` 接管、`timeUpdate` 试听检测、`currentFullItem`（完整曲目数据，slim 会丢 `fee`）、`loadSeq` 竞态保护 |
+| `src/renderer/mainWindow/core/trackPlayer/playQueue.ts` | 补回 `replaceAt(index, item)` |
+| `src/infra/playlist/common/constant.ts` | `PLAY_QUEUE_REPLACE`、`REPLACE_MUSIC_IN_SHEETS` |
+| `src/infra/playlist/main/{index,queries}.ts` | 队列原地替换（保留 sort_order）、换源结果写回所有本地歌单（排除播放队列/已下载） |
+| `src/infra/playlist/{preload,renderer}.ts` | 对应桥接：`playQueueBridge.replace`、`replaceMusicItemInSheets` |
+| `src/infra/appConfig/common/defaultAppConfig.ts` + `src/types/infra/appConfig/index.d.ts` | 配置项 `playMusic.autoChangeSource`（默认 true） |
+| `SettingPage/sections/PlaybackSection.tsx` + `res/lang/*.json` | 设置页开关 + 三语言文案 |
+
+**关键设计（改之前先看，容易踩）**
+
+1. 插件搜索**并行**（`Promise.all`）。串行时要 10.9s，并行 1.4s
+2. 成功判定不看 `Playing` 事件，而是等 `progressAtom` 的 `duration > 60`，避免"换了但其实是试听"被误判成功
+3. `isVipOrTrial(item, realDur, metaDur)`：真实 30s 但元数据也是 30s → 真短歌，**不换**；元数据 200s 实际 30s → 试听，换
+4. 候选失败用 `autoChangeTried: Map<key, Set<candidateKey>>` 记录并轮换，**不要做成永久黑名单**（曾经做过，导致后面再也换不了）
+5. 换源有 6 秒冷却（`autoChangeLastAt`），避免整首循环触发
+6. `replaceWith` 内捕获 `loadSeq`：切歌后不回滚、不污染新队列
+
+## C3. 手动换源（右键菜单）
+
+- `components/business/modals/ChangeSourceModal/`（tsx + scss，**新增**）
+- `components/business/modals/registry.ts` — 注册 `ChangeSourceModal`
+- `components/business/contextMenus/MusicItemMenu.tsx` — 信息头下加「换源」（`RefreshCw`，本地歌曲不显示）
+- `res/lang/*.json` — `change_source.*`（11 个 key）
+- 坑：`Artwork` 用内联 style 定宽高，**必须传 `size="sm"`**，改 CSS 无效
+- 坑：React 19 下 JS 合成 click 点不动按钮，自动化验证要用真实鼠标事件（CDP `Input.dispatchMouseEvent`）
+
+## C4. 歌单「正在播放」高亮 + 跳动音柱
+
+- `components/business/SongTable/index.tsx`：序号列渲染三段 `<i />` 音柱；根节点按播放状态加 `is-player-paused`
+- 坑：**行是 memo 的**，把 `is-active` 写在行组件里会读到旧状态（表现为"点别的歌音柱才跳"）。必须由表格根节点类名 + CSS 控制
+
+## C5. 换源血缘（列表高亮不断裂）
+
+- `core/trackPlayer/sourceLineage.ts`（**新增**）、`src/renderer/common/kvStore.ts` 增加 `player.sourceLineage`
+- `SongTable` 用 `isActiveMedia(row, current, lineage)` 代替裸 `isSameMedia`
+- 写入点：`tryAutoChangeSource`（替换前）、`ChangeSourceModal`（手动替换前）
+- 规则：链式换源 A→B→C 归到**最初的原歌 A**；换回原歌时清掉整条链；上限 300 条
+- 原因：每日推荐/排行榜/搜索结果的数据不会跟着换源变，靠 platform+id 判高亮会断
+
+## C6. 播放 / 暂停淡入淡出
+
+- `core/trackPlayer/audioController.ts`：`FADE_IN_MS = 280`、`FADE_OUT_MS = 220`、`_targetVolume`、`_fadeToken`
+- 坑 1：`applyVolume` 的「静默 120ms」**只给淡入淡出的中间帧用**；`setVolume`（用户拖音量条）必须清掉静默，否则受控滑块不更新、会回弹
+- 坑 2：切歌/换源/`prepareTrack`/`reset` 都要 `cancelFade()` + 恢复目标音量，否则新歌从 0 音量开始且没有 play 调用 → 静音
+- 坑 3：淡出中途点播放要检测 `volume < target - 0.01` 并反转淡回，否则会被当成"已在播放"直接 return
+
+## C7. 网易云每日推荐 + 登录
+
+| 文件 | 说明 |
+|---|---|
+| `src/infra/neteaseDaily/main.ts` | weapi（AES-128-CBC 双重 + RSA）实现；登录窗口 900×760；`MUSIC_U` 轮询 800ms 自动关窗；`/weapi/v3/discovery/recommend/songs` |
+| `src/infra/neteaseDaily/{common/constant,preload,renderer}.ts` | IPC / 桥接 / atom |
+| `pages/NeteaseDailyPage/` | 页面 |
+| 路由与入口 | `routes.ts` 加 `NeteaseDaily: 'netease-daily'`、`router.tsx` 注册、`Sidebar` 在线分组首位 |
+| 挂载 | `src/main/index.ts` 加 `neteaseDaily.setup()`、`src/preload/main.ts` 加 import |
+| 缓存 | `userData/netease-daily.json`（cookie、昵称、当天推荐、历史归档） |
+
+## C8. 历史推荐（本地归档 + 网易云近 5 次）
+
+- `neteaseDaily/main.ts`：`history` 归档数组、`getHistoryDates`、`getHistoryDetail`、`archive()`、`HISTORY_KEEP_DAYS = 5`（主人只要近 5 天；`loadCache` 里会裁掉超出上限的老数据）
+- 接口：`/weapi/discovery/recommend/songs/history/recent`（可用日期）＋ `/weapi/discovery/recommend/songs/history/detail`（`{date}`，返回 `data.songs`，**不是** `dailySongs`）
+- 策略：**本地优先**，本地没有才问网易云，拿到后顺手归档 → 5 天窗口过去也不会丢
+- 限制（账号非黑胶）：`recent` 只返回近 5 次，`description` 就是那句"您已尊享查看60天内近5次历史日推的特权"；`detail` 对超窗日期返回 `data.songs = []` + `noHistoryMessage`
+- 页面：`NeteaseDailyPage` 顶部日期胶囊（`MAX_VISIBLE_DATES = 14`，但保留上限只有 5 天，实际不会触发折叠）；`HardDrive` 图标=本地归档，`Cloud`=来自网易云；历史日隐藏「换一批」、显示「回到今天」
+
+## C9. 基础设施修复（不是功能，但别丢）
+
+- `src/infra/requestForwarder/renderer.ts` — `whenReady(timeoutMs = 1800)` 超时放行，代理起不来时降级直连。原来永不 resolve → 试听"点了没反应"
+- `forge.config.ts` — `rebuildConfig` 跳过 `better-sqlite3`（自带 N-API prebuild，重编译反而失败）
+- `package.json` — `pnpm.onlyBuiltDependencies` 放行 `electron` / `better-sqlite3` / `sharp` 等
+
+---
+
+## 调试钩子（只在 `http://` 下暴露，打包产物不暴露）
+
+| 钩子 | 位置 |
+|---|---|
+| `window.__trackPlayer` | `core/trackPlayer/index.ts` |
+| `window.__pluginManager` | `infra/pluginManager/renderer/index.ts` |
+| `window.__changeSource` | `core/changeSource/index.ts` |
+| `window.__sourceLineage` / `__recordLineage` | `core/trackPlayer/sourceLineage.ts` |
+| `window.__neteaseDaily` | `infra/neteaseDaily/renderer.ts` |
+
+---
+
+## 构建 / 部署规则
+
+- 开发：`F:\Download\workFiles\MusicFree-1.0.0`（`npm run package` 出 `out/MusicFree-win32-x64`）
+- 成品：`E:\software\MusicFree`（主人日常使用，**只**双击这里）
+- 部署脚本：`F:\Download\workFiles\deploy-musicfree.sh`
+  - 只覆盖程序文件，**排除 `portable\userData`**（1778 首歌单 + 登录态 + 主题包）
+  - 覆盖前自动备份 `musicfree.db.bak-<时间戳>`
+  - 目标 exe 被占用时拒绝执行（`--force` 才强杀）
+  - **Git Bash 下 robocopy 必须带 `MSYS_NO_PATHCONV=1`**，否则 `/E` 被当路径转换 → exit 16
+- 启动时必须清掉代理环境变量，否则插件请求被劫持返回 400：
+  ```bash
+  env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy ./MusicFree.exe
+  ```

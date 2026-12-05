@@ -1,0 +1,169 @@
+// ============================================================================
+// ChangeSourceModal — 换源弹窗样式
+// ============================================================================
+
+.change-source-modal {
+    margin: -20px -24px;
+    display: flex;
+    flex-direction: column;
+    min-height: 200px;
+
+    // ── 横排插件源导航 ──
+    &__tabs {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        padding: var(--space-2) var(--space-4);
+        border-bottom: 1px solid var(--color-border-subtle);
+        overflow-x: auto;
+        flex-shrink: 0;
+
+        &::-webkit-scrollbar {
+            height: 0;
+        }
+    }
+
+    &__tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+        padding: 6px 12px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        background: var(--color-fill-subtle);
+        color: var(--color-text-secondary);
+        font-size: var(--text-small-size);
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all var(--duration-fast) var(--ease-standard);
+
+        &:hover {
+            background: var(--color-fill-muted);
+        }
+
+        &.is-active {
+            background: var(--color-fill-brand);
+            color: var(--color-text-on-brand);
+        }
+    }
+
+    &__tab-count {
+        opacity: 0.7;
+        font-size: 0.9em;
+    }
+
+    // ── 列表 ──
+    &__body {
+        max-height: 420px;
+    }
+
+    &__status {
+        padding: 48px 24px;
+        text-align: center;
+        color: var(--color-text-tertiary);
+        font-size: var(--text-body-size);
+    }
+
+    &__list {
+        padding: var(--space-1) 0 var(--space-2);
+    }
+
+    &__row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        padding: var(--space-2) var(--space-4);
+        transition: background-color var(--duration-fast) var(--ease-standard);
+
+        &:hover {
+            background: var(--color-fill-subtle);
+        }
+    }
+
+    &__artwork {
+        flex-shrink: 0;
+    }
+
+    &__info {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    &__title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: var(--text-body-size);
+        color: var(--color-text-primary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__vip {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgba(245, 197, 66, 0.16);
+        color: #f5c542;
+        font-size: 10px;
+        line-height: 1.4;
+    }
+
+    &__artist {
+        font-size: var(--text-small-size);
+        color: var(--color-text-tertiary);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__duration {
+        flex-shrink: 0;
+        font-size: var(--text-small-size);
+        color: var(--color-text-tertiary);
+        font-variant-numeric: tabular-nums;
+    }
+
+    &__actions {
+        display: flex;
+        gap: var(--space-2);
+        flex-shrink: 0;
+    }
+
+    &__btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--color-border-subtle);
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: var(--color-text-secondary);
+        cursor: pointer;
+        transition: all var(--duration-fast) var(--ease-standard);
+
+        &:hover {
+            background: var(--color-fill-muted);
+            color: var(--color-text-primary);
+        }
+
+        &--primary {
+            border-color: var(--color-fill-brand);
+            color: var(--color-fill-brand);
+
+            &:hover {
+                background: var(--color-fill-brand);
+                color: var(--color-text-on-brand);
+            }
+        }
+    }
+}
