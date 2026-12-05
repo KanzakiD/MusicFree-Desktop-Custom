@@ -97,6 +97,16 @@ interface _IAppConfig {
     'backup.resumeBehavior': 'append' | 'overwrite';
     /** URL */
     'backup.webdav.url': string;
+    /** R2（S3 兼容）端点，例如 https://<account>.r2.cloudflarestorage.com */
+    'backup.r2.endpoint': string;
+    /** R2 桶名，只在该桶内读写 */
+    'backup.r2.bucket': string;
+    /** R2 Access Key ID（Secret 另外加密存放在 userData 下，不进配置） */
+    'backup.r2.accessKeyId': string;
+    /** 云端保留多少个历史版本 */
+    'backup.r2.keepVersions': number;
+    /** 云端占用上限（GB），超过就拒绝上传 */
+    'backup.r2.limitGB': number;
     /** 用户名 */
     'backup.webdav.username': string;
     /** 密码 */

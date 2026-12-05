@@ -48,6 +48,12 @@ const defaultAppConfig: IAppConfig = {
     'download.intervalJitter': 0,
     'normal.musicListHideColumns': ['duration'],
     'backup.resumeBehavior': 'append',
+    // Cloudflare R2 云存档：默认只填桶名，端点与密钥由用户填
+    'backup.r2.endpoint': '',
+    'backup.r2.bucket': 'musicfree',
+    'backup.r2.accessKeyId': '',
+    'backup.r2.keepVersions': 10,
+    'backup.r2.limitGB': 8,
     'normal.language': 'zh-CN',
     'normal.launchAtLogin': false,
     'normal.useCustomTrayMenu': true,

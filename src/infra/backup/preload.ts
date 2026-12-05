@@ -6,7 +6,12 @@
  * 暴露名称：'@infra/backup'
  */
 import { contextBridge, ipcRenderer } from 'electron';
-import type { RestoreMode, IBackupResult, IBackupProgress } from '@appTypes/infra/backup';
+import type {
+    RestoreMode,
+    IBackupResult,
+    IBackupProgress,
+    IR2Summary,
+} from '@appTypes/infra/backup';
 import { IPC, CONTEXT_BRIDGE_KEY } from './common/constant';
 
 const mod = {
@@ -22,6 +27,26 @@ const mod = {
         ipcRenderer.invoke(IPC.RESTORE_FROM_WEBDAV, mode),
 
     testWebDAV: (): Promise<IBackupResult> => ipcRenderer.invoke(IPC.TEST_WEBDAV),
+
+    // ─── Cloudflare R2 云存档 ───
+
+    testR2: (): Promise<IBackupResult & { usedBytes?: number; objectCount?: number }> =>
+        ipcRenderer.invoke(IPC.TEST_R2),
+
+    getR2Summary: (): Promise<IR2Summary> => ipcRenderer.invoke(IPC.R2_SUMMARY),
+
+    uploadToR2: (): Promise<IBackupResult> => ipcRenderer.invoke(IPC.R2_UPLOAD),
+
+    restoreFromR2: (mode: RestoreMode): Promise<IBackupResult> =>
+        ipcRenderer.invoke(IPC.R2_RESTORE, mode),
+
+    setR2Secret: (secret: string): Promise<{ success: boolean; error?: string }> =>
+        ipcRenderer.invoke(IPC.R2_SET_SECRET, secret),
+
+    getR2SecretState: (): Promise<{ hasSecret: boolean }> =>
+        ipcRenderer.invoke(IPC.R2_SECRET_STATE),
+
+    clearR2Secret: (): Promise<{ success: boolean }> => ipcRenderer.invoke(IPC.R2_CLEAR_SECRET),
 
     onProgress: (cb: (progress: IBackupProgress) => void): (() => void) => {
         const handler = (_ipcEvt: unknown, progress: IBackupProgress) => cb(progress);

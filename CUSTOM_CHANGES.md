@@ -98,7 +98,31 @@
 - 限制（账号非黑胶）：`recent` 只返回近 5 次，`description` 就是那句"您已尊享查看60天内近5次历史日推的特权"；`detail` 对超窗日期返回 `data.songs = []` + `noHistoryMessage`
 - 页面：`NeteaseDailyPage` 顶部日期胶囊（`MAX_VISIBLE_DATES = 14`，但保留上限只有 5 天，实际不会触发折叠）；`HardDrive` 图标=本地归档，`Cloud`=来自网易云；历史日隐藏「换一批」、显示「回到今天」
 
-## C9. 基础设施修复（不是功能，但别丢）
+## C9. 云存档（Cloudflare R2）
+
+| 文件 | 改动 |
+|---|---|
+| `src/infra/backup/r2Client.ts` | **新增**。自实现 AWS SigV4（不引 @aws-sdk），只提供 List / Put / Get / Delete 四个操作，支持分页 |
+| `src/infra/backup/main.ts` | `testR2` / `getR2Summary` / `uploadToR2` / `restoreFromR2`、密钥用 `safeStorage`（DPAPI）加密存 `userData/backup-r2.secret` |
+| `src/infra/backup/common/constant.ts` | 对象键规则：`backup/MusicFreeBackup-<时间>.json`、`backup/latest.json`、`backup/manifest.json` |
+| `src/infra/backup/{preload,renderer}.ts` | 桥接 |
+| `SettingPage/sections/BackupSection.tsx` | 「云存档（R2）」分支：端点/桶/AK/密钥/保留版本/占用上限 + 测试连接/上传/恢复/刷新 |
+| `appConfig` | `backup.r2.{endpoint,bucket,accessKeyId,keepVersions,limitGB}` |
+| `res/lang/*.json` | R2 文案（3 语言） |
+
+**只存歌单**（复用上游 v1 备份信封，`musicSheets` 即「我喜欢」等 user 类型歌单），不存插件、不存 cookie/登录态/密码。
+
+**三道闸**（对应「锁死免费额度」的要求）
+1. 上传前 LIST 整桶算已用字节，`已用 + 本次两份 + 4KB > limitGB` → 拒绝（错误码 `r2_quota_exceeded|<已用>|<上限>`）
+2. 单对象 > 200MB 拒绝
+3. 上传成功后按 `backup/MusicFreeBackup-*` 倒序只保留 `keepVersions` 个，其余删除
+
+**坑**
+- `safeStorage` 加密的数据**跨应用实例解不开**（dev 加密的 blob 打包版读不出来），换实例后需重新保存一次密钥
+- R2 的免费额度是**存储 10GB/月**（出站流量免费），所以要锁的是占用量而不是流量
+- 上传/下载都要手动触发；下载前先读 `manifest.json` 展示摘要（时间/歌单数/歌曲数/体积）
+
+## C10. 基础设施修复（不是功能，但别丢）
 
 - `src/infra/requestForwarder/renderer.ts` — `whenReady(timeoutMs = 1800)` 超时放行，代理起不来时降级直连。原来永不 resolve → 试听"点了没反应"
 - `forge.config.ts` — `rebuildConfig` 跳过 `better-sqlite3`（自带 N-API prebuild，重编译反而失败）

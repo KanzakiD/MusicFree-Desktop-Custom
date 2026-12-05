@@ -46,6 +46,36 @@ export interface IBackupResult {
     localIgnored?: number;
 }
 
+/** 云端存档摘要（用于展示「云端最新是哪天的」） */
+export interface IR2Summary {
+    /** 端点 / 桶 / 密钥是否都填了 */
+    configured: boolean;
+    /** 是否已成功连上（false 时 error 有原因） */
+    reachable: boolean;
+    error?: string;
+    /** 云端最新一次存档的信息 */
+    latest?: {
+        /** 对象键 */
+        key: string;
+        /** 存档生成时间 */
+        createdAt: number;
+        sheetsCount: number;
+        songsCount: number;
+        /** 该存档的 JSON 字节数 */
+        size: number;
+        appVersion?: string;
+        platform?: string;
+    };
+    /** 云端保留的版本数（不含 latest/manifest） */
+    versions: number;
+    /** 桶内已用字节 */
+    usedBytes: number;
+    /** 本软件设定的上限字节 */
+    limitBytes: number;
+    /** 桶内对象总数 */
+    objectCount: number;
+}
+
 /**
  * playlist 模块向 backup 模块提供的 DI 适配器。
  * 封装了歌单导出和导入操作，主进程内直接调用，不经 IPC。

@@ -9,7 +9,7 @@
  *
  * 数据操作全部在主进程闭环完成，renderer 不经手原始歌单数据。
  */
-import { ipcMain } from 'electron';
+import { app, ipcMain, safeStorage } from 'electron';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import fsp from 'fs/promises';
@@ -26,9 +26,20 @@ import type {
     IBackupPlaylist,
     RestoreMode,
     IBackupProgress,
+    IR2Summary,
 } from '@appTypes/infra/backup';
 import { LOCAL_PLUGIN_NAME } from '@common/constant';
-import { IPC, WEBDAV_BACKUP_PATH } from './common/constant';
+import {
+    IPC,
+    R2_BACKUP_PREFIX,
+    R2_LATEST_KEY,
+    R2_MANIFEST_KEY,
+    R2_MAX_OBJECT_BYTES,
+    R2_SECRET_FILE_NAME,
+    WEBDAV_BACKUP_PATH,
+    r2VersionKey,
+} from './common/constant';
+import { R2Client, type IR2Credentials, type IR2Object } from './r2Client';
 
 class BackupManager {
     private isSetup = false;
@@ -48,6 +59,7 @@ class BackupManager {
         this.backupProvider = deps.backupProvider;
 
         this.registerIpcHandlers();
+        this.registerR2IpcHandlers();
 
         this.isSetup = true;
     }
@@ -201,6 +213,288 @@ class BackupManager {
                 };
             }
         });
+    }
+
+    // ─── Cloudflare R2 云存档 ───
+
+    private registerR2IpcHandlers(): void {
+        ipcMain.handle(IPC.TEST_R2, async () => this.testR2());
+        ipcMain.handle(IPC.R2_SUMMARY, async () => this.getR2Summary());
+        ipcMain.handle(IPC.R2_UPLOAD, async () => this.uploadToR2());
+        ipcMain.handle(IPC.R2_RESTORE, async (_evt, mode: RestoreMode) => this.restoreFromR2(mode));
+        ipcMain.handle(IPC.R2_SET_SECRET, async (_evt, secret: string) => this.saveR2Secret(secret));
+        ipcMain.handle(IPC.R2_SECRET_STATE, async () => ({ hasSecret: this.hasR2Secret() }));
+        ipcMain.handle(IPC.R2_CLEAR_SECRET, async () => {
+            this.clearR2Secret();
+            return { success: true };
+        });
+    }
+
+    // ─── R2 密钥（DPAPI 加密落盘，不进 config.json） ───
+
+    private get r2SecretPath(): string {
+        return path.join(app.getPath('userData'), R2_SECRET_FILE_NAME);
+    }
+
+    private hasR2Secret(): boolean {
+        try {
+            return fs.existsSync(this.r2SecretPath);
+        } catch {
+            return false;
+        }
+    }
+
+    private saveR2Secret(secret: string): { success: boolean; error?: string } {
+        try {
+            const trimmed = (secret ?? '').trim();
+            if (!trimmed) return { success: false, error: 'r2_secret_empty' };
+            if (!safeStorage.isEncryptionAvailable()) {
+                return { success: false, error: 'r2_secret_unavailable' };
+            }
+            const encrypted = safeStorage.encryptString(trimmed);
+            fs.writeFileSync(this.r2SecretPath, encrypted);
+            return { success: true };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    private clearR2Secret(): void {
+        try {
+            if (fs.existsSync(this.r2SecretPath)) fs.unlinkSync(this.r2SecretPath);
+        } catch {
+            // 忽略
+        }
+    }
+
+    private readR2Secret(): string | null {
+        try {
+            if (!fs.existsSync(this.r2SecretPath)) return null;
+            const buf = fs.readFileSync(this.r2SecretPath);
+            if (!safeStorage.isEncryptionAvailable()) return null;
+            return safeStorage.decryptString(buf);
+        } catch {
+            return null;
+        }
+    }
+
+    private getR2Credentials(): IR2Credentials | null {
+        const endpoint = (this.appConfig.getConfigByKey('backup.r2.endpoint') ?? '').trim();
+        const bucket = (this.appConfig.getConfigByKey('backup.r2.bucket') ?? '').trim();
+        const accessKeyId = (this.appConfig.getConfigByKey('backup.r2.accessKeyId') ?? '').trim();
+        const secretAccessKey = this.readR2Secret();
+        if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return null;
+        return { endpoint, bucket, accessKeyId, secretAccessKey };
+    }
+
+    private createR2Client(): R2Client {
+        const cred = this.getR2Credentials();
+        if (!cred) throw new Error('r2_not_configured');
+        return new R2Client(cred);
+    }
+
+    private getR2LimitBytes(): number {
+        const gb = Number(this.appConfig.getConfigByKey('backup.r2.limitGB'));
+        const safeGb = Number.isFinite(gb) && gb > 0 ? gb : 8;
+        return Math.max(0.1, Math.min(safeGb, 10)) * 1024 * 1024 * 1024;
+    }
+
+    private getR2KeepVersions(): number {
+        const n = Number(this.appConfig.getConfigByKey('backup.r2.keepVersions'));
+        return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 100) : 10;
+    }
+
+    // ─── R2 操作 ───
+
+    /** 测试连通性：列一次桶，顺带算占用 */
+    private async testR2(): Promise<IBackupResult & { usedBytes?: number; objectCount?: number }> {
+        try {
+            const client = this.createR2Client();
+            const objects = await client.listObjects('');
+            return {
+                success: true,
+                objectCount: objects.length,
+                usedBytes: objects.reduce((sum, o) => sum + o.size, 0),
+            };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    /** 云端摘要：最新存档时间 / 歌单数 / 占用 */
+    private async getR2Summary(): Promise<IR2Summary> {
+        const configured = !!this.getR2Credentials();
+        const limitBytes = this.getR2LimitBytes();
+        if (!configured) {
+            return {
+                configured: false,
+                reachable: false,
+                versions: 0,
+                usedBytes: 0,
+                limitBytes,
+                objectCount: 0,
+            };
+        }
+
+        const client = this.createR2Client();
+        let objects: IR2Object[];
+        try {
+            objects = await client.listObjects('');
+        } catch (e) {
+            return {
+                configured: true,
+                reachable: false,
+                error: e instanceof Error ? e.message : String(e),
+                versions: 0,
+                usedBytes: 0,
+                limitBytes,
+                objectCount: 0,
+            };
+        }
+
+        const versionObjects = objects
+            .filter((o) => o.key.startsWith(R2_BACKUP_PREFIX + 'MusicFreeBackup-'))
+            .sort((a, b) => b.key.localeCompare(a.key));
+
+        let latest: IR2Summary['latest'];
+        try {
+            const manifest = JSON.parse(await client.getObjectText(R2_MANIFEST_KEY));
+            latest = {
+                key: manifest.versionKey ?? R2_LATEST_KEY,
+                createdAt: Number(manifest.createdAt) || 0,
+                sheetsCount: Number(manifest.sheetsCount) || 0,
+                songsCount: Number(manifest.songsCount) || 0,
+                size: Number(manifest.size) || 0,
+                appVersion: manifest.appVersion,
+                platform: manifest.platform,
+            };
+        } catch {
+            // manifest 丢了就退回按版本文件推断（只少一个精确时间）
+            const newest = versionObjects[0];
+            if (newest) {
+                latest = {
+                    key: newest.key,
+                    createdAt: newest.lastModified ? Date.parse(newest.lastModified) : 0,
+                    sheetsCount: 0,
+                    songsCount: 0,
+                    size: newest.size,
+                };
+            }
+        }
+
+        return {
+            configured: true,
+            reachable: true,
+            latest,
+            versions: versionObjects.length,
+            usedBytes: objects.reduce((sum, o) => sum + o.size, 0),
+            limitBytes,
+            objectCount: objects.length,
+        };
+    }
+
+    /** 上传当前歌单到 R2（含配额守卫与版本清理） */
+    private async uploadToR2(): Promise<IBackupResult> {
+        try {
+            const client = this.createR2Client();
+            const data = this.buildBackupData();
+            const json = JSON.stringify(data);
+            const bytes = Buffer.byteLength(json, 'utf8');
+
+            if (bytes > R2_MAX_OBJECT_BYTES) {
+                return { success: false, error: 'r2_object_too_large' };
+            }
+
+            // 配额守卫：整个桶已用 + 本次两份（版本 + latest）+ 元信息
+            const objects = await client.listObjects('');
+            const used = objects.reduce((sum, o) => sum + o.size, 0);
+            const limit = this.getR2LimitBytes();
+            const need = used + bytes * 2 + 4096;
+            if (need > limit) {
+                const usedMb = (used / 1024 / 1024).toFixed(1);
+                const limitMb = (limit / 1024 / 1024).toFixed(0);
+                return {
+                    success: false,
+                    error: `r2_quota_exceeded|${usedMb}|${limitMb}`,
+                };
+            }
+
+            const songsCount = data.musicSheets.reduce((sum, s) => sum + s.musicList.length, 0);
+            const versionKey = r2VersionKey(data.createdAt);
+
+            await client.putObject(versionKey, json, 'application/json');
+            await client.putObject(R2_LATEST_KEY, json, 'application/json');
+            await client.putObject(
+                R2_MANIFEST_KEY,
+                JSON.stringify({
+                    createdAt: data.createdAt,
+                    sheetsCount: data.musicSheets.length,
+                    songsCount,
+                    size: bytes,
+                    versionKey,
+                    appVersion: data.origin?.appVersion,
+                    platform: data.origin?.platform,
+                }),
+                'application/json',
+            );
+
+            // 只保留最近 N 个版本
+            const keep = this.getR2KeepVersions();
+            const stale = objects
+                .filter((o) => o.key.startsWith(R2_BACKUP_PREFIX + 'MusicFreeBackup-'))
+                .concat({ key: versionKey, size: bytes })
+                .filter((o, i, arr) => arr.findIndex((x) => x.key === o.key) === i)
+                .sort((a, b) => b.key.localeCompare(a.key))
+                .slice(keep);
+            for (const o of stale) {
+                try {
+                    await client.deleteObject(o.key);
+                } catch {
+                    // 单个删除失败不影响本次上传结果
+                }
+            }
+
+            return { success: true, sheetsCount: data.musicSheets.length, songsCount };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
+    }
+
+    /** 从 R2 恢复（latest → 最新版本文件兜底） */
+    private async restoreFromR2(mode: RestoreMode): Promise<IBackupResult> {
+        try {
+            const client = this.createR2Client();
+
+            let raw: string;
+            try {
+                raw = await client.getObjectText(R2_LATEST_KEY);
+            } catch {
+                const objects = await client.listObjects(R2_BACKUP_PREFIX);
+                const newest = objects
+                    .filter((o) => o.key.startsWith(R2_BACKUP_PREFIX + 'MusicFreeBackup-'))
+                    .sort((a, b) => b.key.localeCompare(a.key))[0];
+                if (!newest) return { success: false, error: 'r2_backup_not_found' };
+                raw = await client.getObjectText(newest.key);
+            }
+
+            const { musicSheets, localIgnored } = gateLocalSongs(parseBackupData(raw));
+            const importResult = this.backupProvider.importPlaylists(
+                musicSheets,
+                mode,
+                (current, total, playlistTitle) => {
+                    this.sendProgress({ current, total, sheetTitle: playlistTitle });
+                },
+            );
+
+            return {
+                success: true,
+                sheetsCount: importResult.sheetsCount,
+                songsCount: importResult.songsCount,
+                localIgnored,
+            };
+        } catch (e) {
+            return { success: false, error: e instanceof Error ? e.message : String(e) };
+        }
     }
 
     /** 组装备份数据（主进程内直接调用 provider，不经 IPC） */
