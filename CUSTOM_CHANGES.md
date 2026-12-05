@@ -92,7 +92,7 @@
 
 ## C8. 历史推荐（本地归档 + 网易云近 5 次）
 
-- `neteaseDaily/main.ts`：`history` 归档数组、`getHistoryDates`、`getHistoryDetail`、`archive()`、`HISTORY_KEEP_DAYS = 5`（主人只要近 5 天；`loadCache` 里会裁掉超出上限的老数据）
+- `neteaseDaily/main.ts`：`history` 归档数组、`getHistoryDates`、`getHistoryDetail`、`archive()`、`HISTORY_KEEP_DAYS = 5`（只保留近 5 天；`loadCache` 里会裁掉超出上限的老数据）
 - 接口：`/weapi/discovery/recommend/songs/history/recent`（可用日期）＋ `/weapi/discovery/recommend/songs/history/detail`（`{date}`，返回 `data.songs`，**不是** `dailySongs`）
 - 策略：**本地优先**，本地没有才问网易云，拿到后顺手归档 → 5 天窗口过去也不会丢
 - 限制（账号非黑胶）：`recent` 只返回近 5 次，`description` 就是那句"您已尊享查看60天内近5次历史日推的特权"；`detail` 对超窗日期返回 `data.songs = []` + `noHistoryMessage`
@@ -120,10 +120,9 @@
 
 ## 构建 / 部署规则
 
-- 开发：`F:\Download\workFiles\MusicFree-1.0.0`（`npm run package` 出 `out/MusicFree-win32-x64`）
-- 成品：`E:\software\MusicFree`（主人日常使用，**只**双击这里）
-- 部署脚本：`F:\Download\workFiles\deploy-musicfree.sh`
-  - 只覆盖程序文件，**排除 `portable\userData`**（1778 首歌单 + 登录态 + 主题包）
+- 开发：本仓库根目录（`npm run package` 出 `out/MusicFree-win32-x64`）
+- 日常使用：把 `out/MusicFree-win32-x64` 拷到单独的安装目录，双击那里的 `MusicFree.exe`
+- 部署脚本（不随仓库分发）：只覆盖程序文件，**排除 `portable\userData`**（歌单库 + 登录态 + 主题包）
   - 覆盖前自动备份 `musicfree.db.bak-<时间戳>`
   - 目标 exe 被占用时拒绝执行（`--force` 才强杀）
   - **Git Bash 下 robocopy 必须带 `MSYS_NO_PATHCONV=1`**，否则 `/E` 被当路径转换 → exit 16
