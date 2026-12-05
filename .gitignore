@@ -93,8 +93,7 @@ out/
 
 # ─── 本地改动版追加 ───
 
-# 打包产物 / 构建缓存（体积大，不入库）
-release/
+# 构建缓存（体积大，不入库）
 .webpack/
 
 # 应用运行数据（含登录态 cookie、歌单库，绝对不能入库）
@@ -103,7 +102,3 @@ portable/
 *.db-wal
 *.db-shm
 netease-daily.json
-
-# AI 工具配置（与本项目无关）
-.agents/
-skills-lock.json
