@@ -13,7 +13,7 @@
 
 ## 这个版本加了什么
 
-全部改动都在播放体验和网易云集成上，播放核心（插件系统、音源解析、播放队列调度）沿用上游设计。
+全部改动集中在播放体验、网易云集成和歌单备份上，播放核心（插件系统、音源解析、播放队列调度）沿用上游设计。
 
 | # | 功能 | 一句话说明 |
 |---|---|---|
@@ -25,6 +25,32 @@
 | C6 | 播放 / 暂停淡入淡出 | 起播 280ms 淡入、暂停 220ms 淡出，不再硬切爆音 |
 | C7 | 网易云每日推荐 | 侧栏「在线」新增入口，含网页扫码/密码登录窗口，每日 6:00 更新 |
 | C8 | 历史推荐 | 每日推荐页顶部可按日期回看，本地归档保留近 5 天，缺的从网易云补 |
+| C9 | 云存档（Cloudflare R2） | 歌单备份到自己的 Cloudflare R2 存储桶，可保留多版本、按时间回滚；三道闸锁死 10 GB 免费额度 |
+
+### 云存档（Cloudflare R2）
+
+上游只有「本地文件」和「WebDAV」两种备份，而且都只能留一份（WebDAV 每次覆盖同一个文件）。
+这里加了第三种：存到自己的 Cloudflare R2 桶，能留多个版本、按时间回滚，同时把免费额度锁死。
+
+**先拿四个值**（Cloudflare 控制台）：
+
+1. **建桶**：R2 → Create bucket，名字随意（例如 `musicfree`）
+2. **建令牌**：R2 → Manage API Tokens → Create API token，权限选 **Object Read & Write**，只授权给上面那个桶
+3. 抄下 **Access Key ID** 和 **Secret Access Key**（Secret 只显示一次，关掉就没了）
+4. **端点**形如 `https://<账号ID>.r2.cloudflarestorage.com`，在 R2 概览页右侧
+
+设置 → 备份与恢复 → 备份模式选「云存档（Cloudflare R2）」→ 填端点/桶/AK →
+点「保存密钥」（Secret 用系统 DPAPI 加密后落盘，**不进 config.json**）→ 点「测试连接」。
+
+**行为约定**
+
+- 只存歌单（复用上游 v1 备份信封），**不存插件、不存 cookie / 登录态 / 密码**
+- 每次上传写两份：`backup/MusicFreeBackup-<时间>.json` + `backup/latest.json`（恢复默认读它），
+  另存一个 `backup/manifest.json` 放摘要
+- **三道闸**：占用超上限拒绝上传、单对象 > 200 MB 拒绝、超出保留版本数的旧存档自动删
+- 上传 / 恢复都要手动点，**没有自动同步**
+
+一个坑：`safeStorage` 加密的密钥绑定当前应用实例，换安装目录或换版本后可能读不出来，重存一次即可。
 
 ### 与上游的差异，重点在「上游删掉了什么」
 
@@ -43,12 +69,12 @@
 仓库里已经把上游 `v1.0.0` 拉成了 tag **`upstream-v1.0.0`**，随时可以核对：
 
 ```bash
-git diff --shortstat upstream-v1.0.0 HEAD        # 51 文件，+4365 / −606
-git diff --shortstat upstream-v1.0.0 HEAD -- src res   # 只看代码：44 文件，+3538 / −24
+git diff --shortstat upstream-v1.0.0 HEAD        # 59 文件，+5538 / −604
+git diff --shortstat upstream-v1.0.0 HEAD -- src res   # 只看代码：52 文件，+4660 / −36
 git diff --name-status upstream-v1.0.0 HEAD      # 逐文件状态
 ```
 
-其中**新增 14 个文件**：换源核心、换源弹窗、每日推荐、历史推荐、血缘表、壁纸遮罩面板等。
+其中**新增 15 个文件**：换源核心、换源弹窗、每日推荐、历史推荐、血缘表、壁纸遮罩面板、R2 客户端等。
 
 以后上游发新版，`git fetch upstream --tags` 之后 diff 一次，就能分清"我改的"和"上游又动过的"。
 
@@ -89,6 +115,7 @@ npm run package   # 打包（产物在 out/）
 | `musicfree-plugins/` | 插件 |
 | `musicfree-themepacks/` | 主题包 |
 | `Partitions/` | 网易云登录态（Chromium 分区） |
+| `backup-r2.secret` | Cloudflare R2 的 Secret Access Key（系统 DPAPI 加密，换实例可能失效） |
 
 这些运行数据**不入库**（见 `.gitignore`），里面含有登录 cookie，请不要提交。
 

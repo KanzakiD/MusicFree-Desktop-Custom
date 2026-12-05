@@ -106,9 +106,9 @@
 | `src/infra/backup/main.ts` | `testR2` / `getR2Summary` / `uploadToR2` / `restoreFromR2`、密钥用 `safeStorage`（DPAPI）加密存 `userData/backup-r2.secret` |
 | `src/infra/backup/common/constant.ts` | 对象键规则：`backup/MusicFreeBackup-<时间>.json`、`backup/latest.json`、`backup/manifest.json` |
 | `src/infra/backup/{preload,renderer}.ts` | 桥接 |
-| `SettingPage/sections/BackupSection.tsx` | 「云存档（R2）」分支：端点/桶/AK/密钥/保留版本/占用上限 + 测试连接/上传/恢复/刷新 |
+| `SettingPage/sections/BackupSection.tsx` | 「云存档（Cloudflare R2）」分支：端点/桶/AK/密钥/保留版本/占用上限 + 测试连接/上传/恢复/刷新；面板顶部有一行说明，写清是自己账号下的 Cloudflare 桶（2026-12-06 补，之前只写「云存档（R2）」，看不出服务商） |
 | `appConfig` | `backup.r2.{endpoint,bucket,accessKeyId,keepVersions,limitGB}` |
-| `res/lang/*.json` | R2 文案（3 语言） |
+| `res/lang/*.json` | R2 文案（3 语言）。**服务商名一律写全 `Cloudflare R2`**，别缩写成 `R2`——用户看不出是哪家的对象存储 |
 
 **只存歌单**（复用上游 v1 备份信封，`musicSheets` 即「我喜欢」等 user 类型歌单），不存插件、不存 cookie/登录态/密码。
 
