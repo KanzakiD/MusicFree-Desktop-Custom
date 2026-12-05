@@ -6,6 +6,8 @@
 > - 上游仓库：https://github.com/maotoumao/MusicFreeDesktop
 > - 上游原始说明（本仓库保留副本）：[README.upstream.md](./README.upstream.md)
 > - 本仓库所有改动明细：[CUSTOM_CHANGES.md](./CUSTOM_CHANGES.md)
+> - **下载（Windows x64）**：[Releases](https://github.com/KanzakiD/musicfree-desktop-custom/releases)
+>   —— 解压即用，**不要删掉 `portable/` 目录**，歌单存在里面
 
 凡是这份代码里出现的问题，请**不要**提到上游仓库的 issue 里——它们来自我自己的改动，与原作者无关。
 
