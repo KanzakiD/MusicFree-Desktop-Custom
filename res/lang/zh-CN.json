@@ -208,6 +208,7 @@
         "artist_empty_albums": "暂无专辑",
         "fans": "粉丝",
         "works_count": "{{count}} 首歌曲",
+        "copy_title": "复制曲名",
         "copy_failed": "复制失败"
     },
     "plugin": {

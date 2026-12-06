@@ -241,6 +241,18 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 
 ---
 
+## C12. 右键菜单第一项「复制曲名」
+
+- `src/renderer/mainWindow/components/business/contextMenus/MusicItemMenu.tsx` —
+  在 `entries` 最前面插入 `copy-title`，紧贴一条 separator
+- `res/lang/{zh-CN,en-US,zh-TW}.json` — 新增 `media.copy_title`（复制曲名 / Copy title / 複製曲名）
+- 单曲：菜单项显示「复制曲名: <歌名>」，点击复制这一首；无标题时显示「复制曲名」、复制空串
+- 多选：菜单项显示「复制曲名」，按列表顺序把全部曲名用换行拼起来一次复制
+- 复用已有的 `copyToClipboard()`，成功 / 失败分别 toast `common.copied` / `media.copy_failed`
+- 验证：`tsc` / `eslint` 通过，三个语言包 JSON 解析正常，`npm test` **224/224**
+
+---
+
 ## 调试钩子（只在 `http://` 下暴露，打包产物不暴露）
 
 | 钩子 | 位置 |

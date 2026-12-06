@@ -31,6 +31,7 @@
 | C8 | 历史推荐 | 每日推荐页顶部可按日期回看，本地归档保留近 5 天，缺的从网易云补 |
 | C9 | 云存档（Cloudflare R2） | 歌单备份到自己的 Cloudflare R2 存储桶，可保留多版本、按时间回滚；三道闸锁死 10 GB 免费额度 |
 | C11 | 老插件逐字歌词 | 插件只给普通 LRC 时自动补出逐字时间，歌词跟着唱逐字亮；插件以后适配官方协议会自动让路 |
+| C12 | 复制曲名 | 歌曲右键菜单第一项，单击复制歌名；多选时按列表顺序逐行复制所有曲名 |
 
 （C10 是基础设施修复，不是用户功能，见 CUSTOM_CHANGES.md）
 
@@ -130,8 +131,8 @@
 老的 `upstream-v1.0.0` tag 仍保留，但再拿它对比会把官方 1.0.1 的近百个文件也算进"我的改动"，口径失真。
 
 ```bash
-git diff --shortstat v1.0.1 HEAD                 # 64 文件，+6106 / −602
-git diff --shortstat v1.0.1 HEAD -- src res          # 只看代码：57 文件，+5050 / −36
+git diff --shortstat v1.0.1 HEAD                 # 64 文件，+6138 / −602
+git diff --shortstat v1.0.1 HEAD -- src res          # 只看代码：57 文件，+5069 / −36
 git diff --name-status v1.0.1 HEAD                  # 逐文件状态
 ```
 

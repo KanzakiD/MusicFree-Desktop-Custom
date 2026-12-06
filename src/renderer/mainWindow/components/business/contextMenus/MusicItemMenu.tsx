@@ -27,6 +27,7 @@ import {
     PenLine,
     Info,
     RefreshCw,
+    Music,
 } from 'lucide-react';
 
 export interface MusicItemMenuContext {
@@ -62,6 +63,21 @@ export function MusicItemMenu(ctx: MusicItemMenuContext): ContextMenuEntry[] {
     const isSingle = items.length === 1;
 
     const entries: ContextMenuEntry[] = [];
+
+    // ── 复制曲名：菜单第一项 ──
+    // 单曲复制这一首，多选按显示顺序逐行复制所有曲名
+    entries.push({
+        id: 'copy-title',
+        icon: <Music />,
+        label:
+            isSingle && items[0].title
+                ? `${i18n.t('media.copy_title')}: ${items[0].title}`
+                : i18n.t('media.copy_title'),
+        onClick: () => {
+            copyToClipboard(items.map((item) => item.title ?? '').join('\n'));
+        },
+    });
+    entries.push({ type: 'separator' });
 
     // ── 信息头（仅单曲） ──
     if (isSingle) {

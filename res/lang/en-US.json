@@ -208,6 +208,7 @@
         "artist_empty_albums": "No albums",
         "fans": "fans",
         "works_count": "{{count}} songs",
+        "copy_title": "Copy title",
         "copy_failed": "Copy failed"
     },
     "plugin": {
