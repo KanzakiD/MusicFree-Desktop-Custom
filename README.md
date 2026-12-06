@@ -1,6 +1,6 @@
 # MusicFree 桌面版 · 本地改动版（非官方）
 
-> 这是@maotoumao   [**maotoumao/MusicFreeDesktop**](https://github.com/maotoumao/MusicFreeDesktop) 的**个人改动版**，
+> 这是/cc @maotoumao   [**maotoumao/MusicFreeDesktop**](https://github.com/maotoumao/MusicFreeDesktop) 的**个人改动版**，
 > 基于上游 **v1.0.1** 源码修改（在 v1.0.0 定制版之上融合了官方 1.0.1），
 > 仅供本人存档与自用，**不是官方版本**。
 >
