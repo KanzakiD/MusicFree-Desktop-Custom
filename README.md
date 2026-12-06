@@ -71,8 +71,8 @@
 仓库里已经把上游 `v1.0.0` 拉成了 tag **`upstream-v1.0.0`**，随时可以核对：
 
 ```bash
-git diff --shortstat upstream-v1.0.0 HEAD        # 59 文件，+5538 / −604
-git diff --shortstat upstream-v1.0.0 HEAD -- src res   # 只看代码：52 文件，+4660 / −36
+git diff --shortstat upstream-v1.0.0 HEAD        # 60 文件，+5677 / −603
+git diff --shortstat upstream-v1.0.0 HEAD -- src res   # 只看代码：53 文件，+4760 / −35
 git diff --name-status upstream-v1.0.0 HEAD      # 逐文件状态
 ```
 

@@ -554,12 +554,14 @@ class TrackPlayer {
     }
 
     /**
-     * 换源：把当前播放的歌曲替换成同名的另一个音源。
-     * - 更新播放队列中的对应项（保持位置）
-     * - 重新解析音源并从原进度续播
-     * - autoPlay=false 时保持暂停（例如试听前主播放器本来就暂停）
+     * 换源：把一首歌替换成同名的另一个音源。
      *
-     * 返回 true 仅当：确实替换了当前曲目 且 音频真正开始播放（或 autoPlay=false 时音源已就绪）。
+     * 分两种情况：
+     * - 目标是**当前正在播放**的曲目：替换队列项 → 重新解析音源 → 从原进度续播
+     * - 目标**不是当前曲目**（在歌单/列表里给另一首歌换源）：只替换队列里对应的那一项，
+     *   不打断播放、不改播放器显示，直接返回 true 让调用方写回歌单
+     *
+     * 返回值 true = 替换已生效。当前曲目还要等音频真正播起来才算成功，
      * 调用方据此决定是否弹「已换源」提示，避免假成功。
      */
     async replaceWith(
@@ -573,6 +575,18 @@ class TrackPlayer {
         const inQueue = index >= 0;
         const isCurrentTrack = isSameMedia(store.get(currentMusicAtom), original);
 
+        // 目标不是当前播放的曲目 → 在歌单里给另一首歌换源。
+        // 只把队列里那一项换掉，不碰播放器和当前曲目，直接算成功。
+        // 以前这里改完队列就 return false，调用方当失败处理、跳过写回歌单，
+        // 表现为「只有播放列表的源变了，歌单里还是旧源」；若目标不在队列里，
+        // 还会被错误地设成当前曲目并开始播放。
+        if (!isCurrentTrack) {
+            if (inQueue) {
+                this.playQueue.replaceAt(index, replacement);
+            }
+            return true;
+        }
+
         const currentTime = store.get(progressAtom).currentTime ?? 0;
         const wasPlaying = this.audioController.playerState === PlayerState.Playing;
         const shouldPlay = options.autoPlay !== false ? true : wasPlaying;
@@ -582,11 +596,6 @@ class TrackPlayer {
         if (inQueue) {
             // 替换队列项
             this.playQueue.replaceAt(index, replacement);
-            // 若替换的不是当前播放曲目，只改队列不触发播放、也不改播放器显示
-            //（手动换源可容忍，自动换源视为失败）
-            if (!isCurrentTrack) {
-                return false;
-            }
         }
         store.set(currentMusicAtom, musicItemToSlim(replacement));
 

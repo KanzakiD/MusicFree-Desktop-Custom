@@ -58,6 +58,14 @@
 - `res/lang/*.json` — `change_source.*`（11 个 key）
 - 坑：`Artwork` 用内联 style 定宽高，**必须传 `size="sm"`**，改 CSS 无效
 - 坑：React 19 下 JS 合成 click 点不动按钮，自动化验证要用真实鼠标事件（CDP `Input.dispatchMouseEvent`）
+- 坑 3（2026-12-06 修）：**`trackPlayer.replaceWith` 的返回值曾被误用**。原来目标不是当前播放曲目时，
+  它先 `playQueue.replaceAt` 改了队列，再 `return false`；`ChangeSourceModal` 把 `false` 当失败直接
+  return，**跳过了写回歌单那一步** —— 表现为「在『我喜欢』里换源，只有播放列表变了，歌单里还是旧源」，
+  还误弹「换源失败」。更糟的是目标不在队列时会被设成 currentMusic 并开始播放。
+  现在 `!isCurrentTrack` 直接走「只替换队列项 → 返回 true」，播放器不动，调用方照常写回歌单。
+  **自动换源不受影响**：它调用前已确认 `isCurrentMusic`，永远走当前曲目分支。
+- 写回链路（`REPLACE_MUSIC_IN_SHEETS`）本身没问题，已在歌单库副本上单测：
+  「我喜欢」1785 → 1785 条、旧条目删除、新条目写入、`sort_order` 保持不变。
 
 ## C4. 歌单「正在播放」高亮 + 跳动音柱
 
