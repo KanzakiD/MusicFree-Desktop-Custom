@@ -94,8 +94,8 @@
 老的 `upstream-v1.0.0` tag 仍保留，但再拿它对比会把官方 1.0.1 的近百个文件也算进"我的改动"，口径失真。
 
 ```bash
-git diff --shortstat v1.0.1 HEAD                 # 60 文件，+5780 / −611
-git diff --shortstat v1.0.1 HEAD -- src res          # 只看代码：53 文件，+4781 / −34
+git diff --shortstat v1.0.1 HEAD                 # 60 文件，+5781 / −611
+git diff --shortstat v1.0.1 HEAD -- src res          # 只看代码：53 文件，+4778 / −34
 git diff --name-status v1.0.1 HEAD                  # 逐文件状态
 ```
 
