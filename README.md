@@ -34,6 +34,28 @@
 
 （C10 是基础设施修复，不是用户功能，见 CUSTOM_CHANGES.md）
 
+---
+
+## 插件源推荐
+
+播放器本身不内置音源，下面几个社区插件源可以按需订阅。**各家侧重点不一样，不用全装**，挑一两个就够：
+
+| 插件源 | 特点 | 适合谁 |
+|---|---|---|
+| [声库 · hebijunge](https://hebijunge.github.io/musicfree-plugins/) | 一站式分发站，同一个站点覆盖 MusicFree 订阅、洛雪 LX 音源、澜音 Ceru、Baka V2 四个生态；全量清单 55+ 插件，提供离线包和加速线路。常用平台有单独的 `sub/padao/main.json` 订阅（QQ / 酷我 / 酷狗 / 咪咕 / 网易云 / 汽水 / B站） | 想一次覆盖主流平台、又嫌 GitHub 直连慢的人 |
+| [lukaizj 双源合集](https://github.com/lukaizj/musicfree-plugins/tree/main) | 只做 QQ 音乐 + 网易云音乐两家，主打官方排行榜（QQ 全量榜单、网易云 64 个榜单）和热门歌单聚合；单文件、零多余权限、无广告 | 只听这两家、特别看重榜单和歌单的人 |
+| [imwzh 音源清单](https://www.imwzh.com/musicfree/) | 31 个音源的清单站，DJ / 串烧 / 轻音乐 / 网络电台类特别全（CCTV听音、荔枝FM、街声、华为音乐等）；表头复选框可全选，批量生成订阅地址一键导入 | 找 DJ、电台、轻音乐这类冷门内容的人 |
+| [qwerwhr 订阅源](https://github.com/qwerwhr/musicfree-plugins) | 76 个插件，覆盖面最广——5sing、Navidrome、WebDAV、YouTube、bilibili、suno、udio、喜马拉雅、歌词千寻等长尾平台都有；订阅地址有 Gist / jsDelivr / GitHub Pages / Gitee / GitCode / GitLab 多条线路 | 想要插件齐全、尤其是长尾平台的人 |
+
+**几点提醒**
+
+- 订阅地址都是 `.json` 结尾：设置 → 插件设置 → 订阅 → `+` → 粘贴 → 保存 → 刷新插件列表
+- 插件开得多会拖慢搜索和换源。本仓库已把插件搜索改成并行，但仍建议只启用自己用得到的源
+- 社区源质量参差、随时可能失效；某个源播不了就换别的，别指望一家通吃
+- 本仓库不内置、不分发任何音源，上面链接只是导航
+
+（以上信息整理于 2026-12-06，各站点会更新，以原站说明为准。）
+
 ### 已融合的上游 1.0.1 特性
 
 2026-12-06 把官方 [v1.0.1](https://github.com/maotoumao/MusicFreeDesktop/releases/tag/v1.0.1) 融合进来，
@@ -106,7 +128,7 @@
 老的 `upstream-v1.0.0` tag 仍保留，但再拿它对比会把官方 1.0.1 的近百个文件也算进"我的改动"，口径失真。
 
 ```bash
-git diff --shortstat v1.0.1 HEAD                 # 64 文件，+6103 / −603
+git diff --shortstat v1.0.1 HEAD                 # 64 文件，+6104 / −602
 git diff --shortstat v1.0.1 HEAD -- src res          # 只看代码：57 文件，+5050 / −36
 git diff --name-status v1.0.1 HEAD                  # 逐文件状态
 ```
@@ -158,26 +180,6 @@ npm run package   # 打包（产物在 out/）
 这些运行数据**不入库**（见 `.gitignore`），里面含有登录 cookie，请不要提交。
 
 ---
-
-## 插件源推荐
-
-播放器本身不内置音源，下面几个社区插件源可以按需订阅。**各家侧重点不一样，不用全装**，挑一两个就够：
-
-| 插件源 | 特点 | 适合谁 |
-|---|---|---|
-| [声库 · hebijunge](https://hebijunge.github.io/musicfree-plugins/) | 一站式分发站，同一个站点覆盖 MusicFree 订阅、洛雪 LX 音源、澜音 Ceru、Baka V2 四个生态；全量清单 55+ 插件，提供离线包和加速线路。常用平台有单独的 `sub/padao/main.json` 订阅（QQ / 酷我 / 酷狗 / 咪咕 / 网易云 / 汽水 / B站） | 想一次覆盖主流平台、又嫌 GitHub 直连慢的人 |
-| [lukaizj 双源合集](https://github.com/lukaizj/musicfree-plugins/tree/main) | 只做 QQ 音乐 + 网易云音乐两家，主打官方排行榜（QQ 全量榜单、网易云 64 个榜单）和热门歌单聚合；单文件、零多余权限、无广告 | 只听这两家、特别看重榜单和歌单的人 |
-| [imwzh 音源清单](https://www.imwzh.com/musicfree/) | 31 个音源的清单站，DJ / 串烧 / 轻音乐 / 网络电台类特别全（CCTV听音、荔枝FM、街声、华为音乐等）；表头复选框可全选，批量生成订阅地址一键导入 | 找 DJ、电台、轻音乐这类冷门内容的人 |
-| [qwerwhr 订阅源](https://github.com/qwerwhr/musicfree-plugins) | 76 个插件，覆盖面最广——5sing、Navidrome、WebDAV、YouTube、bilibili、suno、udio、喜马拉雅、歌词千寻等长尾平台都有；订阅地址有 Gist / jsDelivr / GitHub Pages / Gitee / GitCode / GitLab 多条线路 | 想要插件齐全、尤其是长尾平台的人 |
-
-**几点提醒**
-
-- 订阅地址都是 `.json` 结尾：设置 → 插件设置 → 订阅 → `+` → 粘贴 → 保存 → 刷新插件列表
-- 插件开得多会拖慢搜索和换源。本仓库已把插件搜索改成并行，但仍建议只启用自己用得到的源
-- 社区源质量参差、随时可能失效；某个源播不了就换别的，别指望一家通吃
-- 本仓库不内置、不分发任何音源，上面链接只是导航
-
-（以上信息整理于 2026-12-06，各站点会更新，以原站说明为准。）
 
 ## 许可
 
