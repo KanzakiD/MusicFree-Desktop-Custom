@@ -11,11 +11,11 @@
  *   - `themePack.useInstalledThemePacks()` 在 React 中消费主题列表
  */
 import { useEffect } from 'react';
-import { atom, getDefaultStore } from 'jotai';
-import { useAtomValue } from 'jotai/react';
+import { atom, getDefaultStore, useAtomValue } from 'jotai';
 
 import type { IThemePack, IVeilSetting } from '@appTypes/infra/themepack';
 import { CONTEXT_BRIDGE_KEY } from './common/constant';
+import { Generation } from './common/generation';
 
 // ─── Preload Bridge ───
 
@@ -29,6 +29,7 @@ interface IMod {
     uninstallThemePack(themePack: IThemePack): Promise<void>;
     getVeilSetting(): IVeilSetting;
     setVeilSetting(setting: IVeilSetting): void;
+    findLegacyThemes(themePackPaths: string[]): Promise<string[]>;
 }
 
 const mod = window[CONTEXT_BRIDGE_KEY as any] as unknown as IMod;
@@ -48,6 +49,8 @@ const allThemePacksAtom = atom([] as IThemePack[]);
 class ThemePackRenderer {
     /** 首次加载的去重 Promise，避免多个组件同时 mount 时触发多次磁盘扫描 */
     private initialLoadPromise: Promise<IThemePack[]> | null = null;
+    /** 主题切换代际 */
+    private selection = new Generation();
     /**
      * 初始化 ThemePack 模块。
      * 应在 React 应用入口调用一次。
@@ -62,8 +65,12 @@ class ThemePackRenderer {
      * 切换主题。传入 null 清除当前主题。
      */
     public async selectTheme(themePack: IThemePack | null): Promise<void> {
+        const selection = this.selection.bump();
         await mod.selectTheme(themePack);
-        defaultStore.set(currentThemePackAtom, themePack);
+        // 连续切换时只认最后一次
+        if (this.selection.isCurrent(selection)) {
+            defaultStore.set(currentThemePackAtom, themePack);
+        }
     }
 
     /**
@@ -157,6 +164,14 @@ class ThemePackRenderer {
      */
     public setVeilSetting(setting: IVeilSetting): void {
         mod.setVeilSetting(setting);
+    }
+
+    /**
+     * 找出其中的旧版主题（只写了 --textColor 等旧变量，加载时自动映射，部分样式可能不生效）。
+     * @returns 旧版主题的路径
+     */
+    public findLegacyThemes(themePackPaths: string[]): Promise<string[]> {
+        return mod.findLegacyThemes(themePackPaths);
     }
 
     /**

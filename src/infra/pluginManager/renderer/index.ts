@@ -41,7 +41,9 @@ interface IMod {
     getMediaSource(
         params: IGetMediaSourceParams & { hash: string },
     ): Promise<IGetMediaSourceResult | null>;
-    onPluginListChanged(callback: (plugins: IPlugin.IPluginDelegate[]) => void): () => void;
+    onPluginListChanged(
+        callback: (plugins: IPlugin.IPluginDelegate[], meta: IPluginMetaAll) => void,
+    ): () => void;
 }
 
 const mod = window[CONTEXT_BRIDGE_KEY as any] as unknown as IMod;
@@ -75,8 +77,10 @@ async function setup(): Promise<void> {
     }
 
     // 注册监听
-    mod.onPluginListChanged((plugins) => {
+    // 列表和 meta 同时更新：安装、更新会把 meta 迁到新 hash，界面不能拿到列表却还是旧 meta
+    mod.onPluginListChanged((plugins, meta) => {
         store.set(pluginsAtom, plugins);
+        store.set(pluginMetaAtom, meta);
     });
 
     // Phase 2: 异步获取最新数据
@@ -349,6 +353,6 @@ const pluginManager = {
 export default pluginManager;
 
 // 调试钩子：开发服务器（http://）下挂到 window，方便自动化验证（打包产物不暴露）
-if (typeof window !== 'undefined' && location.protocol === 'http:') {
+if (typeof window !== 'undefined' && typeof location !== 'undefined' && location.protocol === 'http:') {
     (window as any).__pluginManager = pluginManager;
 }

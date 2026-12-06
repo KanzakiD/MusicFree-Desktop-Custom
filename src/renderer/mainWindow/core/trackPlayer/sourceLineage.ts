@@ -96,7 +96,7 @@ export function isActiveMedia(
 }
 
 // 调试钩子：开发服务器（http://）下暴露血缘表，便于自动化验证（打包产物不暴露）
-if (typeof window !== 'undefined' && location.protocol === 'http:') {
+if (typeof window !== 'undefined' && typeof location !== 'undefined' && location.protocol === 'http:') {
     (window as any).__sourceLineage = () => store.get(sourceLineageAtom);
     (window as any).__recordLineage = recordLineage;
 }

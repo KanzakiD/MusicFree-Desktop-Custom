@@ -1,19 +1,46 @@
-name: Build
+name: Build Desktop
+run-name: 构建桌面版 · ${{ github.ref_name }}
 
+# 构建全部平台安装包并上传为 Artifact（保留 30 天），不直接对外发版。
+#   - 发版：运行 "Release New Version"，它会调用本工作流构建版本提交。
+#   - 手动触发：用于冒烟测试；测过的包要原样发布时，手动运行 "Publish Release" 并填本次的 run_id。
+# 只有仓库拥有者能执行（actor 与 triggering_actor 都须是拥有者），不设审批。
+# 每个任务限时 60 分钟：曾有任务卡在 apt-get update 上跑满 6 小时。
+# 分发流程与契约见 scripts/release/DISTRIBUTION.md。
 on:
+    workflow_call:
+        inputs:
+            ref:
+                description: '要构建的提交'
+                required: true
+                type: string
     workflow_dispatch:
+
+permissions:
+    contents: read
 
 jobs:
     build-meta:
+        # 其余构建任务都依赖本任务，非拥有者触发时整次构建跳过
+        if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
         runs-on: ubuntu-latest
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v5
+              with:
+                  # 被 Release New Version 调用时构建它合入 master 的版本提交
+                  ref: ${{ inputs.ref || github.sha }}
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 22
+            - name: Release script tests
+              run: node --test 'scripts/release/test/*.test.mjs'
             - name: Generate build metadata
               run: |
-                  VERSION=$(node -p "require('./package.json').version")
-                  BRANCH=${GITHUB_REF_NAME}
-                  COMMIT=${GITHUB_SHA}
-                  echo "{\"branch\":\"${BRANCH}\",\"version\":\"${VERSION}\",\"commit\":\"${COMMIT}\"}" > build-meta.json
+                  set -euo pipefail
+                  # 用 jq 生成，分支名里的引号等字符不会把 JSON 写坏
+                  jq -n --arg branch "$GITHUB_REF_NAME" --arg version "$(node -p "require('./package.json').version")" \
+                    --arg commit "$(git rev-parse HEAD)" '{branch: $branch, version: $version, commit: $commit}' > build-meta.json
                   cat build-meta.json
             - uses: actions/upload-artifact@v6
               with:
@@ -22,9 +49,16 @@ jobs:
                   retention-days: 30
 
     build-windows:
+        needs: build-meta
+        # 每个任务自己再判一次：「重跑失败的任务」会沿用已成功的 build-meta，不会重新判定
+        if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
         runs-on: windows-latest
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v5
+              with:
+                  # 被 Release New Version 调用时构建它合入 master 的版本提交
+                  ref: ${{ inputs.ref || github.sha }}
             - uses: pnpm/action-setup@v5
               with:
                   version: 9
@@ -57,16 +91,25 @@ jobs:
                   name: MusicFree-${{ env.VERSION }}-win32-x64-setup
                   path: ./out/MusicFree-${{ env.VERSION }}-win32-x64-setup.exe
                   retention-days: 30
+                  if-no-files-found: error
             - uses: actions/upload-artifact@v6
               with:
                   name: MusicFree-${{ env.VERSION }}-win32-x64-portable
                   path: ./out/MusicFree-${{ env.VERSION }}-win32-x64-portable.zip
                   retention-days: 30
+                  if-no-files-found: error
 
     build-windows-legacy:
+        needs: build-meta
+        # 每个任务自己再判一次：「重跑失败的任务」会沿用已成功的 build-meta，不会重新判定
+        if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
         runs-on: windows-latest
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v5
+              with:
+                  # 被 Release New Version 调用时构建它合入 master 的版本提交
+                  ref: ${{ inputs.ref || github.sha }}
             - uses: pnpm/action-setup@v5
               with:
                   version: 9
@@ -77,8 +120,10 @@ jobs:
             # 先改版本再一次性安装：在已装好的依赖上 pnpm add 会沿用之前跳过的可选包，
             # pump 在 Windows 上被当作 macOS 专用依赖跳过后，Electron 22 的安装脚本会找不到它
             # better-sqlite3 13 起基于 Node-API 10 且要求 Node 22，Electron 22 (Node 16) 继续用 12.x
-            - name: Use Electron 22 and better-sqlite3 12
-              run: npm pkg set 'devDependencies.electron=^22.3.27' 'dependencies.better-sqlite3=12.11.1'
+            # cheerio 1.0.0 起依赖 undici（6 / 7），加载时就读 Node 18+ 才有的全局 ReadableStream，Electron 22 (Node 16) 里
+            # 插件 require('cheerio') 会抛 ReferenceError；1.0.0-rc.12 不依赖 undici，也是桌面 0.0.8 锁定的版本
+            - name: Use Electron 22, better-sqlite3 12 and cheerio 1.0.0-rc.12
+              run: npm pkg set 'devDependencies.electron=^22.3.27' 'dependencies.better-sqlite3=12.11.1' 'dependencies.cheerio=1.0.0-rc.12'
             - run: pnpm install --no-frozen-lockfile
             - name: Read version
               run: |
@@ -111,16 +156,25 @@ jobs:
                   name: MusicFree-${{ env.VERSION }}-win32-x64-legacy-setup
                   path: ./out/MusicFree-${{ env.VERSION }}-win32-x64-legacy-setup.exe
                   retention-days: 30
+                  if-no-files-found: error
             - uses: actions/upload-artifact@v6
               with:
                   name: MusicFree-${{ env.VERSION }}-win32-x64-legacy-portable
                   path: ./out/MusicFree-${{ env.VERSION }}-win32-x64-legacy-portable.zip
                   retention-days: 30
+                  if-no-files-found: error
 
     build-macos-x64:
+        needs: build-meta
+        # 每个任务自己再判一次：「重跑失败的任务」会沿用已成功的 build-meta，不会重新判定
+        if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
         runs-on: macos-15-intel
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v5
+              with:
+                  # 被 Release New Version 调用时构建它合入 master 的版本提交
+                  ref: ${{ inputs.ref || github.sha }}
             - uses: pnpm/action-setup@v5
               with:
                   version: 9
@@ -143,11 +197,19 @@ jobs:
                   name: MusicFree-${{ env.VERSION }}-darwin-x64
                   path: ./out/make/MusicFree-${{ env.VERSION }}-darwin-x64.dmg
                   retention-days: 30
+                  if-no-files-found: error
 
     build-macos-arm64:
+        needs: build-meta
+        # 每个任务自己再判一次：「重跑失败的任务」会沿用已成功的 build-meta，不会重新判定
+        if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
         runs-on: macos-latest
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v5
+              with:
+                  # 被 Release New Version 调用时构建它合入 master 的版本提交
+                  ref: ${{ inputs.ref || github.sha }}
             - uses: pnpm/action-setup@v5
               with:
                   version: 9
@@ -170,13 +232,71 @@ jobs:
                   name: MusicFree-${{ env.VERSION }}-darwin-arm64
                   path: ./out/make/MusicFree-${{ env.VERSION }}-darwin-arm64.dmg
                   retention-days: 30
+                  if-no-files-found: error
+
+    # macOS 10.13～12 用的旧版：Electron 45 要求 macOS 13+，这里沿用 Windows 旧版的 Electron 22（x64 最低 10.13）。
+    # 只出 x64：停在 13 以下的都是 Intel 机型；Apple 芯片机型都能升级到 13+，也能经 Rosetta 运行本包。
+    build-macos-x64-legacy:
+        needs: build-meta
+        # 每个任务自己再判一次：「重跑失败的任务」会沿用已成功的 build-meta，不会重新判定
+        if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+        runs-on: macos-15-intel
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v5
+              with:
+                  # 被 Release New Version 调用时构建它合入 master 的版本提交
+                  ref: ${{ inputs.ref || github.sha }}
+            - uses: pnpm/action-setup@v5
+              with:
+                  version: 9
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: 22
+                  cache: pnpm
+            - name: Fix node-gyp for Python 3.12+
+              run: pip install setuptools
+            # 与 build-windows-legacy 相同：先改版本再一次性安装
+            # cheerio 1.0.0 起依赖 undici（6 / 7），加载时就读 Node 18+ 才有的全局 ReadableStream，Electron 22 (Node 16) 里
+            # 插件 require('cheerio') 会抛 ReferenceError；1.0.0-rc.12 不依赖 undici，也是桌面 0.0.8 锁定的版本
+            - name: Use Electron 22, better-sqlite3 12 and cheerio 1.0.0-rc.12
+              run: npm pkg set 'devDependencies.electron=^22.3.27' 'dependencies.better-sqlite3=12.11.1' 'dependencies.cheerio=1.0.0-rc.12'
+            - run: pnpm install --no-frozen-lockfile
+            - name: Read version
+              run: |
+                  VERSION=$(node -p "require('./package.json').version")
+                  echo "VERSION=$VERSION" >> $GITHUB_ENV
+            # *.win7.ts 是 Electron 22 / Node 16 的兼容，与 Windows 无关，两个旧版共用
+            - name: Override legacy compatibility files
+              run: |
+                  find . -path ./node_modules -prune -o -name '*.win7.ts' -print | while read -r f; do
+                    echo "Overriding: ${f%.win7.ts}.ts"
+                    cp "$f" "${f%.win7.ts}.ts"
+                  done
+            # 不写 `--`：pnpm 会把 `--` 原样传给 forge，其后的 --arch 被当成位置参数忽略
+            - run: pnpm run make --arch=x64
+            - name: Rename DMG
+              run: mv "./out/make/dmg/x64/MusicFree-${{ env.VERSION }}-x64.dmg" "./out/make/MusicFree-${{ env.VERSION }}-darwin-x64-legacy.dmg"
+            - uses: actions/upload-artifact@v6
+              with:
+                  name: MusicFree-${{ env.VERSION }}-darwin-x64-legacy
+                  path: ./out/make/MusicFree-${{ env.VERSION }}-darwin-x64-legacy.dmg
+                  retention-days: 30
+                  if-no-files-found: error
 
     build-linux:
+        needs: build-meta
+        # 每个任务自己再判一次：「重跑失败的任务」会沿用已成功的 build-meta，不会重新判定
+        if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
         # ubuntu-latest 已是 26.04，自带 rpm 6；electron-installer-redhat 生成的 spec 在 rpm 4.20+ 上找不到待打包文件
         # （electron-userland/electron-installer-redhat#343），固定 24.04 与 arm64 任务一致
         runs-on: ubuntu-24.04
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v5
+              with:
+                  # 被 Release New Version 调用时构建它合入 master 的版本提交
+                  ref: ${{ inputs.ref || github.sha }}
             - name: Install system dependencies
               run: sudo apt-get update && sudo apt-get install -y rpm
             - uses: pnpm/action-setup@v5
@@ -209,16 +329,25 @@ jobs:
                   name: MusicFree-${{ env.VERSION }}-linux-amd64-deb
                   path: ./out/make/deb/x64/MusicFree-${{ env.VERSION }}-linux-amd64.deb
                   retention-days: 30
+                  if-no-files-found: error
             - uses: actions/upload-artifact@v6
               with:
                   name: MusicFree-${{ env.VERSION }}-linux-amd64-rpm
                   path: ./out/make/rpm/x64/MusicFree-${{ env.VERSION }}-linux-amd64.rpm
                   retention-days: 30
+                  if-no-files-found: error
 
     build-linux-arm64:
+        needs: build-meta
+        # 每个任务自己再判一次：「重跑失败的任务」会沿用已成功的 build-meta，不会重新判定
+        if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
         runs-on: ubuntu-24.04-arm
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@v5
+              with:
+                  # 被 Release New Version 调用时构建它合入 master 的版本提交
+                  ref: ${{ inputs.ref || github.sha }}
             - name: Install system dependencies
               run: sudo apt-get update && sudo apt-get install -y rpm
             - uses: pnpm/action-setup@v5
@@ -251,8 +380,10 @@ jobs:
                   name: MusicFree-${{ env.VERSION }}-linux-arm64-deb
                   path: ./out/make/deb/arm64/MusicFree-${{ env.VERSION }}-linux-arm64.deb
                   retention-days: 30
+                  if-no-files-found: error
             - uses: actions/upload-artifact@v6
               with:
                   name: MusicFree-${{ env.VERSION }}-linux-arm64-rpm
                   path: ./out/make/rpm/arm64/MusicFree-${{ env.VERSION }}-linux-arm64.rpm
                   retention-days: 30
+                  if-no-files-found: error

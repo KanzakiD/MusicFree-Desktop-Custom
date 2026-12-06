@@ -375,7 +375,7 @@ export async function findPlayableReplacement(
 }
 
 // 调试钩子：开发服务器（http://）下暴露判定函数，便于自动化验证（打包产物不暴露）
-if (typeof window !== 'undefined' && location.protocol === 'http:') {
+if (typeof window !== 'undefined' && typeof location !== 'undefined' && location.protocol === 'http:') {
     (window as any).__changeSource = {
         isVipOrTrial,
         isVipMarkedMusicItem,

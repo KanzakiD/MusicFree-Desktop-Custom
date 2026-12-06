@@ -1,6 +1,6 @@
 # CUSTOM_CHANGES — 本仓库的自定义改动登记表
 
-> **用途**：这个仓库是 MusicFree 1.0.0 官方版 + 一堆本地定制。
+> **用途**：这个仓库是 MusicFree **1.0.1** 官方版（v1.0.0 定制版 + 官方 1.0.1 融合）+ 一堆本地定制。
 > 上游每次发新版本，都可能把这些文件重写或整个目录删掉（1.0.0 就删过 `core/changeSource/`）。
 > **合并上游之前，先对照本表逐条核对**，缺哪个补哪个，不要凭记忆。
 >
@@ -19,6 +19,60 @@
 | `playQueue.replaceAt` | 已补回（见 C2） |
 | 右键菜单「换源」入口 + `ChangeSourceModal` | 已重建（见 C3） |
 | 配置项 `playMusic.autoChangeSource` | 已补（见 C2） |
+
+> 2026-12-06 融合官方 1.0.1 时已据此逐条核对，上表 5 处**全部保留**；1.0.1 没有再删这些能力。
+
+---
+
+## 合版记录：v1.0.0 → v1.0.1（2026-12-06）
+
+**为什么不能直接 merge**：本仓库历史重建过，与 upstream 没有共同祖先，
+`git merge v1.0.1` 会变成无关历史合并（merge-base 为空）。改用补丁方式：
+
+```bash
+git fetch upstream --tags
+git diff upstream-v1.0.0 v1.0.1 > /f/Download/workFiles/upstream-1.0.1.patch
+git apply --3way --check /f/Download/workFiles/upstream-1.0.1.patch   # 先看冲突面
+git apply --3way /f/Download/workFiles/upstream-1.0.1.patch           # 142 文件应用，6 个冲突
+```
+
+**6 个冲突文件与处理**（全部是"两边各加了功能"，一律双方保留）：
+
+| 文件 | 我方 | 上游 | 处理 |
+|---|---|---|---|
+| `renderer/mainWindow/core/trackPlayer/index.ts` | `recordLineage` import、`replaceWith` 修复、`ended` 试听截断识别 | `setupLyricClock` import/调用、音质切换、`resolveSourcePreferLocal` | 两行 import 都留；其余自动合并。`resolveSource` 换成新实现，但不传 `opts` 时仍直接 `fetchFromPlugin()`，**换源链路行为不变** |
+| `components/business/SongTable/index.tsx` | 音柱 + `isActiveMedia`（C4） | `sortable` / `indexLabelRef` 可排序序号 | render 合并：非播放行用上游序号，播放行用音柱；`sortable: enableSort` 保留 |
+| `infra/themepack/preload/main.ts` | veil 遮罩接口 | `findLegacyThemes` 等旧主题兼容 | 两处 import + 两处导出都保留 |
+| `infra/themepack/renderer.ts` | `getVeilSetting` / `setVeilSetting` | `findLegacyThemes` | 两个方法都保留 |
+| `renderer/common/kvStore.ts` | `player.sourceLineage` | `migration.v1OrderFixed` | 两个键都保留 |
+| `README.md` | 定制版文档 | 官方 README | `git checkout --ours README.md` 保留我方，再手工补融合说明 |
+
+**融合后逐项核对**（不要跳过）：
+
+- C1~C10 关键标记全在：`trial-truncated` / `sourceLineage` / `replaceMusicItemInSheets` /
+  `getVeilSetting` / `fade` / `neteaseDaily` / `backup_by_r2` / `song-table__playing`
+- 上游新功能全落地：`setupLyricClock` 已在构造函数 235 行调用、`resolveSourcePreferLocal`、
+  `legacyOrderFix` / `migration.v1OrderFixed`、`findLegacyThemes`、`normal.reduceEffects`
+- 语言包 `zh-CN` / `en-US` / `zh-TW`：我方文案 **0 丢失、0 被改**，上游新增 16 个 key（歌词音译、批量安装）
+- `package.json` 依赖 **新增 0 / 删除 0 / 版本变 0**；`@dnd-kit` / `tinykeys` / `lucide-react` 本来就在，
+  `node_modules` 齐全，无需 `npm install`
+- `package.json` 版本自动变成 `1.0.1` → 与官方远端 `release/version.json` 一致，**更新提示不再弹**
+
+**踩的坑**：
+
+1. `SongTable` 里上游新增的 Shift+Click 逻辑用了 `isSameMedia`，但 --3way 把它的 import 丢了，
+   `tsc` 报 `Cannot find name 'isSameMedia'`。补 `import { isSameMedia } from '@common/mediaKey'`。
+2. 我方调试钩子原写法 `typeof window !== 'undefined' && location.protocol === 'http:'`，
+   Node 测试环境注入了 `window` 却没有 `location` → `lyricManager.test.ts` 崩
+   `ReferenceError: location is not defined`。5 处钩子统一加 `typeof location !== 'undefined'` 保护
+   （`neteaseDaily` / `pluginManager` / `changeSource` / `trackPlayer` / `sourceLineage` 的 renderer 侧）。
+   打包版不受影响，但这是真实的健壮性缺陷，顺手修掉。
+
+**验证**：`npx tsc --noEmit` 通过、`npx eslint`（改动文件）通过、`npm test` **215/215 通过**、
+`npm run package` 产出并启动验证无 `Integrity check failed`。
+
+**口径变更**：对账基线从 `upstream-v1.0.0` 改为 **`v1.0.1`**（老 tag 保留）。
+README 的差异数字已按新基线重算。下次合并上游新版，仍先读本表第 0 节逐条核对。
 
 ---
 
