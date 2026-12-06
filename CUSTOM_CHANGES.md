@@ -49,6 +49,13 @@
 4. 候选失败用 `autoChangeTried: Map<key, Set<candidateKey>>` 记录并轮换，**不要做成永久黑名单**（曾经做过，导致后面再也换不了）
 5. 换源有 6 秒冷却（`autoChangeLastAt`），避免整首循环触发
 6. `replaceWith` 内捕获 `loadSeq`：切歌后不回滚、不污染新队列
+7. **试听流的 `duration` 不可信（2026-12-06 修）**：Z·网易云等源的试听片段，
+   容器头写的是完整时长（`audio.duration` 报 200+ 秒），但音频数据只到 30/31/49 秒。
+   此时 `timeUpdate` 里的 `isVipOrTrial(cur, progress.duration, cur.duration)` 两个参数
+   拿到的都是"完整时长"，判定必然失败，于是试听曲被当成正常曲播完就切歌。
+   补法：在 `ended` 处理里判断「断点 `currentTime <= TRIAL_DURATION_MAX` 且
+   元数据时长 `> TRIAL_DURATION_MAX`」→ 走 `handlePlayError` 自动换源。
+   真实短歌两个值都小，不会误判。
 
 ## C3. 手动换源（右键菜单）
 

@@ -765,6 +765,26 @@ class TrackPlayer {
                     return;
                 }
 
+                // ── 试听片段识别 ──
+                // 网易云等源的试听流：容器头写的是完整时长（duration 可能 200+ 秒），
+                // 但音频数据只到 30/31/49 秒就结束。这种截断不是网络抖动，续播也救不回来，
+                // 必须走自动换源去别的平台找完整版。
+                // 判据：断点落在试听上限内 + 元数据时长明显更长（真实短歌两者都小，不会误判）
+                const metaDuration = this.currentFullItem?.duration ?? null;
+                if (
+                    currentTime <= TRIAL_DURATION_MAX &&
+                    isFinite(metaDuration as number) &&
+                    (metaDuration as number) > TRIAL_DURATION_MAX
+                ) {
+                    this.truncationRetries = 0;
+                    this.consecutiveErrors = 0;
+                    await this.handlePlayError(this.playQueue.getCurrentMusic(), {
+                        reason: 'trial-truncated',
+                        at: currentTime,
+                    });
+                    return;
+                }
+
                 // 异常截断：以「断点是否前进」区分网络抖动与死源
                 // 断点较上次前进超过 1s = 抖动（续播在推进，重置计数继续续播）；
                 // 原地踏步或后退 = 死源（同一位置反复断，累加计数直至放弃）
