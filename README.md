@@ -46,12 +46,14 @@
 | [lukaizj 双源合集](https://github.com/lukaizj/musicfree-plugins/tree/main) | 只做 QQ 音乐 + 网易云音乐两家，主打官方排行榜（QQ 全量榜单、网易云 64 个榜单）和热门歌单聚合；单文件、零多余权限、无广告 | 只听这两家、特别看重榜单和歌单的人 |
 | [imwzh 音源清单](https://www.imwzh.com/musicfree/) | 31 个音源的清单站，DJ / 串烧 / 轻音乐 / 网络电台类特别全（CCTV听音、荔枝FM、街声、华为音乐等）；表头复选框可全选，批量生成订阅地址一键导入 | 找 DJ、电台、轻音乐这类冷门内容的人 |
 | [qwerwhr 订阅源](https://github.com/qwerwhr/musicfree-plugins) | 76 个插件，覆盖面最广——5sing、Navidrome、WebDAV、YouTube、bilibili、suno、udio、喜马拉雅、歌词千寻等长尾平台都有；订阅地址有 Gist / jsDelivr / GitHub Pages / Gitee / GitCode / GitLab 多条线路 | 想要插件齐全、尤其是长尾平台的人 |
+| [Z 系列 · martin65536](https://github.com/martin65536/z-music-plugins) | 14 个插件分三系列：Z 系列（喜马拉雅 / 酷狗 / 酷我 / QQ / 网易云 / B站）、元力菌 SVIP 音源、云云音乐，都是反编译后人工重写、逐行注释的**非混淆版本**；三条订阅清单分开提供 | 想用可读、可改的插件源码，或需要喜马拉雅有声书、B站分P/收藏夹这类特殊能力的人 |
 
 **几点提醒**
 
 - 订阅地址都是 `.json` 结尾：设置 → 插件设置 → 订阅 → `+` → 粘贴 → 保存 → 刷新插件列表
 - 插件开得多会拖慢搜索和换源。本仓库已把插件搜索改成并行，但仍建议只启用自己用得到的源
 - 社区源质量参差、随时可能失效；某个源播不了就换别的，别指望一家通吃
+- Z 系列仓库作者自测：Z 系列六个主流平台搜索/播放/歌词都正常，但**元力菌系列多数播放 404、云云音乐后端连不上**；只建议订阅 `manifest.json`（Z 系列）那一条
 - 本仓库不内置、不分发任何音源，上面链接只是导航
 
 （以上信息整理于 2026-12-06，各站点会更新，以原站说明为准。）
@@ -128,7 +130,7 @@
 老的 `upstream-v1.0.0` tag 仍保留，但再拿它对比会把官方 1.0.1 的近百个文件也算进"我的改动"，口径失真。
 
 ```bash
-git diff --shortstat v1.0.1 HEAD                 # 64 文件，+6104 / −602
+git diff --shortstat v1.0.1 HEAD                 # 64 文件，+6106 / −602
 git diff --shortstat v1.0.1 HEAD -- src res          # 只看代码：57 文件，+5050 / −36
 git diff --name-status v1.0.1 HEAD                  # 逐文件状态
 ```
