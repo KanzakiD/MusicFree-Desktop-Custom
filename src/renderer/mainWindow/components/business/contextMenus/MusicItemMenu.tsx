@@ -77,7 +77,9 @@ export function MusicItemMenu(ctx: MusicItemMenuContext): ContextMenuEntry[] {
             copyToClipboard(items.map((item) => item.title ?? '').join('\n'));
         },
     });
-    entries.push({ type: 'separator' });
+    // 单曲时下面紧跟 ID / 歌手 / 专辑，同属「点击复制」信息组，不再插入分隔线，
+    // 避免「复制曲名」和下一项之间多出一行空白；多选时下方直接是操作项，保留分组线。
+    if (!isSingle) entries.push({ type: 'separator' });
 
     // ── 信息头（仅单曲） ──
     if (isSingle) {

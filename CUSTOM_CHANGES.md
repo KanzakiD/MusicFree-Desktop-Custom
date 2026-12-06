@@ -244,7 +244,9 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 ## C12. 右键菜单第一项「复制曲名」
 
 - `src/renderer/mainWindow/components/business/contextMenus/MusicItemMenu.tsx` —
-  在 `entries` 最前面插入 `copy-title`，紧贴一条 separator
+  在 `entries` 最前面插入 `copy-title`；单曲时下面紧跟 ID / 歌手 / 专辑，同属「点击复制」
+  信息组，所以**不插分隔线**；多选时下面直接是操作项，才插一条 separator 分组
+  （2026-12-07 修：原先无条件插 separator，单曲时「复制曲名」和下一项之间多出一格空白）
 - `res/lang/{zh-CN,en-US,zh-TW}.json` — 新增 `media.copy_title`（复制曲名 / Copy title / 複製曲名）
 - 单曲：菜单项显示「复制曲名: <歌名>」，点击复制这一首；无标题时显示「复制曲名」、复制空串
 - 多选：菜单项显示「复制曲名」，按列表顺序把全部曲名用换行拼起来一次复制
