@@ -15,6 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import axios from 'axios';
 import { isSameMedia } from '@common/mediaKey';
+import { withEstimatedKaraoke } from './estimateKaraoke';
 import { normalizeLyricLines } from './normalizeLyricLines';
 import type { IMediaMetaProvider } from '@appTypes/infra/mediaMeta';
 import type { IMusicItemProvider } from '@appTypes/infra/playlist';
@@ -119,7 +120,7 @@ function toLyricSource(
  * @param musicItemProvider playlist DI 接口
  * @returns 歌词源结果，或 null
  */
-export async function getLyricAdapter(
+async function resolveLyricSource(
     params: IGetLyricParams,
     callPluginMethod: CallPluginMethodFn,
     mediaMeta: IMediaMetaProvider,
@@ -255,4 +256,20 @@ export async function getLyricAdapter(
     }
 
     return null;
+}
+
+/**
+ * 对外入口：取词完成后统一补一层逐字歌词兜底。
+ *
+ * 这一层只在插件没给 lines 时才工作，且只作用于本次返回的副本：
+ * 不写缓存、不落库、不改插件文件，插件以后适配结构化歌词时自动原样透传。
+ */
+export async function getLyricAdapter(
+    params: IGetLyricParams,
+    callPluginMethod: CallPluginMethodFn,
+    mediaMeta: IMediaMetaProvider,
+    musicItemProvider: IMusicItemProvider,
+): Promise<ILyric.ILyricSource | null> {
+    const source = await resolveLyricSource(params, callPluginMethod, mediaMeta, musicItemProvider);
+    return withEstimatedKaraoke(source);
 }

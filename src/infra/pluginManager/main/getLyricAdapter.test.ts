@@ -224,6 +224,14 @@ describe('getLyricAdapter: lrc url fallback', () => {
                 rawLrc: '[00:01.00]remote',
                 lrc: 'http://example.invalid/a.lrc',
                 romanization: 'ro',
+                // 行级 LRC 会被统一补上估算的逐字片段
+                lines: [
+                    {
+                        start: 1000,
+                        end: 5000,
+                        original: [{ start: 1000, end: 5000, text: 'remote' }],
+                    },
+                ],
             });
             assert.equal(get.mock.callCount(), 1);
         } finally {
@@ -310,6 +318,15 @@ describe('getLyricAdapter 插件超时', () => {
             tMusicItemProvider,
         );
         // 忽略值为 undefined 的可选字段，只比较歌词内容
-        assert.deepEqual(strip(result), { rawLrc: '[00:01.00]hi' });
+        assert.deepEqual(strip(result), {
+            rawLrc: '[00:01.00]hi',
+            lines: [
+                {
+                    start: 1000,
+                    end: 5000,
+                    original: [{ start: 1000, end: 5000, text: 'hi' }],
+                },
+            ],
+        });
     });
 });
