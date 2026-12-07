@@ -46,8 +46,10 @@ const mod = {
         };
     },
 
-    sync: (mode: ICloudSync.SyncMode): Promise<ICloudSync.ISyncResult> =>
-        ipcRenderer.invoke(IPC.SYNC, mode),
+    sync: (
+        mode: ICloudSync.SyncMode,
+        resolutions?: Record<string, ICloudSync.ConflictResolution>,
+    ): Promise<ICloudSync.ISyncResult> => ipcRenderer.invoke(IPC.SYNC, mode, resolutions),
 
     refresh: (): Promise<ICloudSync.IConnectResult> => ipcRenderer.invoke(IPC.REFRESH),
 };

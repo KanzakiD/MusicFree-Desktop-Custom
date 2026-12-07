@@ -37,6 +37,20 @@ declare namespace ICloudSync {
      */
     export type ContentState = 'identical' | 'cloudAhead' | 'localAhead' | 'diverged';
 
+    /** 同名歌单但内容对不上，需要用户决定留哪边 */
+    export interface ISheetConflict {
+        cloudId: string;
+        localId: string;
+        title: string;
+        cloudCount: number;
+        localCount: number;
+        /** 共同曲目数（通常接近 0） */
+        inter: number;
+    }
+
+    /** 冲突处理方式：留本地 / 留云端 / 两个都留（云端那份自动改名） */
+    export type ConflictResolution = 'local' | 'cloud' | 'both';
+
     /** 差异明细 */
     export interface IContentDiff {
         /** 云端有、本地没有的曲目数 */
@@ -77,6 +91,8 @@ declare namespace ICloudSync {
         contentState?: ContentState;
         /** 差异明细，用于在弹窗里写清「会丢多少首」 */
         diff?: IContentDiff;
+        /** 同名但内容对不上的歌单，非空时界面要逐组让用户选 */
+        conflicts?: ISheetConflict[];
     }
 
     /** 同步方式 */
@@ -134,8 +150,11 @@ declare namespace ICloudSync {
         getStatus(): Promise<IStatus>;
         /** 订阅连接状态变化（自动连接成功 / 断开），返回取消订阅函数 */
         onStatusChanged(cb: (status: IStatus) => void): () => void;
-        /** 执行一次同步 */
-        sync(mode: SyncMode): Promise<ISyncResult>;
+        /** 执行一次同步；合并时可用 resolutions 指定同名冲突怎么处理 */
+        sync(
+            mode: SyncMode,
+            resolutions?: Record<string, ConflictResolution>,
+        ): Promise<ISyncResult>;
         /**
          * 重新探测远端状态与内容差异（已连接时用）。
          * 连接已失效会返回失败并断开，避免界面上留着过期的「云端 X 首」。

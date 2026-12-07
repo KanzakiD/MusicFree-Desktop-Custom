@@ -747,6 +747,13 @@
         "refreshing": "Refreshing…",
         "refreshed": "Status refreshed",
         "auto_sync": "Auto sync",
-        "auto_sync_hint": "Uploads 15s after changes; checks cloud for new songs every 30 min. Asks you when both sides changed."
+        "auto_sync_hint": "Uploads 15s after changes; checks cloud for new songs every 30 min. Asks you when both sides changed.",
+        "conflict_hint": "Found {{count}} playlists with the same name but different contents. Choose for each:",
+        "conflict_meta": "Cloud {{cloud}} · Local {{local}} · Shared {{inter}}",
+        "conflict_local": "Keep local",
+        "conflict_cloud": "Keep cloud",
+        "conflict_both": "Keep both",
+        "conflict_note": "When keeping both, the cloud copy is renamed (\"(cloud)\" suffix) instead of overwriting.",
+        "conflict_apply": "Merge as chosen"
     }
 }

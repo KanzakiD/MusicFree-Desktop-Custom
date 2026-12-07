@@ -15,6 +15,7 @@ import Modal from '@renderer/mainWindow/components/ui/Modal';
 import { showToast } from '@renderer/mainWindow/components/ui/Toast';
 import cloudSync from '@infra/cloudSync/renderer';
 import { DEFAULT_PORTS } from '@infra/cloudSync/common/constant';
+import ConflictPicker from './ConflictPicker';
 import './index.scss';
 
 export interface CloudAccountModalProps {
@@ -51,6 +52,12 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
     const [needChoice, setNeedChoice] = useState(false);
     /** 差异明细，用于在弹窗里写清会丢多少首 */
     const [diff, setDiff] = useState<ICloudSync.IContentDiff | null>(null);
+    /** 同名歌单冲突；非空时逐组让用户选 */
+    const [conflicts, setConflicts] = useState<ICloudSync.ISheetConflict[]>([]);
+    /** 每组冲突的决策，key = `${cloudId}|${localId}` */
+    const [resolutions, setResolutions] = useState<
+        Record<string, ICloudSync.ConflictResolution>
+    >({});
 
     /** 把主进程给的状态应用到界面 */
     const applyStatus = useCallback((status: ICloudSync.IStatus) => {
@@ -61,6 +68,17 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
             setRemoteSummary(status.snapshot.remote ?? null);
             setLocalSummary(status.snapshot.local ?? null);
             setDiff(status.snapshot.diff ?? null);
+            const list = status.snapshot.conflicts ?? [];
+            setConflicts(list);
+            // 冲突默认「两个都留」，用户不改也能直接应用
+            setResolutions((prev) => {
+                const next = { ...prev };
+                for (const c of list) {
+                    const key = `${c.cloudId}|${c.localId}`;
+                    if (!next[key]) next[key] = 'both';
+                }
+                return next;
+            });
             // 上次停在「等用户选合并还是覆盖」，重开后把这组按钮还给他
             setNeedChoice(status.snapshot.branch === 'ask');
         }
@@ -103,6 +121,7 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                         setRemoteSummary(result.remote ?? null);
                         setLocalSummary(result.local ?? null);
                         setDiff(result.diff ?? null);
+                        setConflicts(result.conflicts ?? []);
                         if (result.branch === 'upload') await runSync('upload');
                         else if (result.branch === 'download') await runSync('download');
                         else if (result.branch === 'pushDeletes') await runSync('pushDeletes');
@@ -172,6 +191,7 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
             setRemoteSummary(result.remote ?? null);
             setLocalSummary(result.local ?? null);
             setDiff(result.diff ?? null);
+            setConflicts(result.conflicts ?? []);
             setNeedChoice(result.branch === 'ask');
             showToast(t('cloud_sync.refreshed'), { type: 'success' });
         } finally {
@@ -196,6 +216,7 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
             setLocalSummary(result.local ?? null);
 
             setDiff(result.diff ?? null);
+            setConflicts(result.conflicts ?? []);
 
             // 分支由主进程统一判定：
             // 一致 → 不写库；单边领先 → 自动补齐；真冲突 → 才让用户选
@@ -217,11 +238,14 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
     }, [currentConfig, password, t]);
 
     const runSync = useCallback(
-        async (mode: ICloudSync.SyncMode) => {
+        async (
+            mode: ICloudSync.SyncMode,
+            decisions?: Record<string, ICloudSync.ConflictResolution>,
+        ) => {
             setBusy('sync');
             setNeedChoice(false);
             try {
-                const result = await cloudSync.sync(mode);
+                const result = await cloudSync.sync(mode, decisions);
                 if (!result.success) {
                     showToast(result.error ?? t('cloud_sync.sync_failed'), { type: 'error' });
                     return;
@@ -259,6 +283,7 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
             setConnected(false);
             setNeedChoice(false);
             setDiff(null);
+            setConflicts([]);
             setRemoteState(null);
             setRemoteSummary(null);
         } finally {
@@ -424,7 +449,19 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                 )}
 
                 {/* 冲突选择 */}
-                {needChoice && (
+                {needChoice && conflicts.length > 0 && (
+                    <ConflictPicker
+                        conflicts={conflicts}
+                        resolutions={resolutions}
+                        disabled={!!busy}
+                        onChange={(key, choice) =>
+                            setResolutions((prev) => ({ ...prev, [key]: choice }))
+                        }
+                        onApply={() => runSync('merge', resolutions)}
+                    />
+                )}
+
+                {needChoice && conflicts.length === 0 && (
                     <div className="cloud-account__choice">
                         <p>
                             {t('cloud_sync.choice_hint', {

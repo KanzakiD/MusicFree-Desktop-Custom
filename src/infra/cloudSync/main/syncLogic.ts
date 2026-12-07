@@ -6,13 +6,15 @@
 
 import { compositeKey } from '@common/mediaKey';
 import type { IBackupPlaylist } from '@appTypes/infra/backup';
+import { type IMatchResult, type ISheetConflict, type SheetRelation } from './sheetMatch';
 
 /** 首次连接该走哪条路 */
 export type IBranch = 'upload' | 'download' | 'identical' | 'pushDeletes' | 'ask';
 
-/** 一边歌单的比对输入：id + 有序的曲目标识序列 */
+/** 一边歌单的比对输入：id + 标题 + 有序的曲目标识序列 */
 export interface ISheetKeys {
     id: string;
+    title: string;
     keys: string[];
 }
 
@@ -29,6 +31,8 @@ export interface ICompareResult {
     deletedLocally: number;
     /** 上述曲目的标识，用于从云端备份里剔除 */
     deletedKeys: string[];
+    /** 同名但内容对不上的歌单，需要用户决定怎么处理 */
+    conflicts: ISheetConflict[];
 }
 
 /** 墓碑输入：只需要 platform + musicId */
@@ -53,14 +57,19 @@ export function compareSheets(
     local: ISheetKeys[],
     tombstones: ITombstoneKey[] = [],
     sheetTombstones: string[] = [],
+    /** 歌单配对结果：id 不同但内容相关的歌单会被对齐，避免当成两个 */
+    match?: IMatchResult,
 ): ICompareResult {
+    const alias = match?.localAlias ?? new Map<string, string>();
     // 整个歌单被删过：云端还留着不算「云端领先」，要推删除
     const deadSheets = new Set(sheetTombstones);
     // 本地墓碑：这些歌是用户主动删的，云端还留着不代表「云端领先」
     const tombstoneKeys = new Set(tombstones.map((t) => `${t.platform}\u0000${t.musicId}`));
     const deletedKeys: string[] = [];
     const cloudById = new Map(cloud.map((sheet) => [sheet.id, sheet.keys]));
-    const localById = new Map(local.map((sheet) => [sheet.id, sheet.keys]));
+    const localById = new Map(
+        local.map((sheet) => [alias.get(sheet.id) ?? sheet.id, sheet.keys]),
+    );
 
     let cloudOnly = 0;
     let localOnly = 0;
@@ -128,6 +137,7 @@ export function compareSheets(
         orderDiffers,
         deletedLocally: deletedKeys.length,
         deletedKeys,
+        conflicts: match?.conflicts ?? [],
     };
 }
 
@@ -147,6 +157,9 @@ export function decideBranch(
     if (remoteState === 'noDir' || remoteState === 'empty') return 'upload';
 
     if (!comparison) return localSongs <= 0 ? 'download' : 'ask';
+
+    // 同名歌单内容对不上：必须让用户决定留哪边
+    if (comparison.conflicts.length > 0) return 'ask';
 
     // 本地删过、云端还留着：先把删除推上去。
     // 放在「本地为空 → download」之前，否则「用户删光了所有歌」会被当成「全新安装」全量拉回来
@@ -189,12 +202,17 @@ export function applyTombstones(
         }));
 }
 
+/** 冲突处理方式：留本地 / 留云端 / 两个都留（云端那份改名） */
+export type ConflictResolution = 'local' | 'cloud' | 'both';
+
 /** 合并结果统计 */
 export interface IMergeStats {
     /** 云端曲目数（合并后在前） */
     fromCloud: number;
     /** 本地独有、追加在后的曲目数 */
     fromLocal: number;
+    /** 处理掉的同名冲突数 */
+    conflictsResolved: number;
 }
 
 export interface IMergeResult {
@@ -202,63 +220,159 @@ export interface IMergeResult {
     stats: IMergeStats;
 }
 
+export interface IMergeOptions {
+    /** 歌单配对结果（id 不同但内容相关的会被对齐） */
+    match?: IMatchResult;
+    /** 同名冲突的决策，key = `${cloudId}|${localId}` */
+    resolutions?: Record<string, ConflictResolution>;
+}
+
 /**
- * 合并云端与本地歌单：云端曲目排前面。
+ * 合并云端与本地歌单。
  *
- * 规则：
- * - 歌单按 id 对应；只有云端有的歌单原样带过来；只有本地有的歌单排在后面
- * - 曲目按 platform + id 去重
- * - 重复项：保留字段更全的那份元数据（云端/本地择优），不重复插入
- * - 顺序：云端顺序在前，本地独有的按本地原顺序追加
+ * - id 相同或已配对的歌单合成一个，曲目按配对关系走：
+ *   cloudSuperset → 只取云端；localSuperset → 只取本地；overlap → 取并集（云端在前）
+ * - 同名冲突按用户决策处理；没给决策时默认两个都留（云端那份改名）
+ * - 只有一边有的歌单：云端在前、本地在后
  */
 export function mergePlaylists(
     cloud: IBackupPlaylist[],
     local: IBackupPlaylist[],
+    options: IMergeOptions = {},
 ): IMergeResult {
-    const localById = new Map(local.map((sheet) => [sheet.id, sheet]));
-    const cloudIds = new Set(cloud.map((sheet) => sheet.id));
+    const { match, resolutions = {} } = options;
+    const alias = match?.localAlias ?? new Map<string, string>();
 
-    let fromCloud = 0;
-    let fromLocal = 0;
-
-    const merged: IBackupPlaylist[] = cloud.map((cloudSheet) => {
-        const localSheet = localById.get(cloudSheet.id);
-        const localItems = localSheet?.musicList ?? [];
-
-        const cloudKeys = new Set(cloudSheet.musicList.map(keyOf));
-        const seen = new Set<string>();
-        const list: IMusic.IMusicItem[] = [];
-
-        for (const item of cloudSheet.musicList) {
-            const key = keyOf(item);
-            if (seen.has(key)) continue; // 云端自身重复也要去重
-            seen.add(key);
-            // 同名同源时用本地那份更完整的元数据（本地是显示权威）
-            const localItem = localItems.find((candidate) => keyOf(candidate) === key);
-            list.push(pickRicher(item, localItem));
-            fromCloud++;
-        }
-
-        for (const item of localItems) {
-            const key = keyOf(item);
-            if (cloudKeys.has(key) || seen.has(key)) continue;
-            seen.add(key);
-            list.push(item);
-            fromLocal++;
-        }
-
-        return { id: cloudSheet.id, title: cloudSheet.title || localSheet?.title || '', musicList: list };
-    });
-
-    // 只有本地有的歌单：追加在云端歌单后面，保持本地顺序
-    for (const localSheet of local) {
-        if (cloudIds.has(localSheet.id)) continue;
-        const list = dedupe(localSheet.musicList);
-        fromLocal += list.length;
-        merged.push({ id: localSheet.id, title: localSheet.title, musicList: list });
+    // 本地按别名归一化到云端 id
+    const localByAlias = new Map<string, IBackupPlaylist>();
+    for (const sheet of local) {
+        localByAlias.set(alias.get(sheet.id) ?? sheet.id, sheet);
     }
 
-    return { sheets: merged, stats: { fromCloud, fromLocal } };
+    const relationOf = new Map<string, SheetRelation>();
+    for (const m of match?.matches ?? []) relationOf.set(m.cloudId, m.relation);
+
+    const conflictOf = new Map<string, ISheetConflict>();
+    for (const c of match?.conflicts ?? []) conflictOf.set(c.cloudId, c);
+
+    /** 已被云端那份吸收的本地歌单 id（不能再单独追加） */
+    const consumedLocal = new Set<string>();
+
+    const merged: IBackupPlaylist[] = [];
+    const takenTitles = new Set<string>();
+    let fromCloud = 0;
+    let fromLocal = 0;
+    let conflictsResolved = 0;
+
+    for (const cloudSheet of cloud) {
+        const conflict = conflictOf.get(cloudSheet.id);
+        const decision: ConflictResolution = conflict
+            ? (resolutions[`${conflict.cloudId}|${conflict.localId}`] ?? 'both')
+            : 'both';
+
+        // 冲突且选择留本地：云端这份整个不要，本地那份在后面追加
+        if (conflict && decision === 'local') {
+            // 留本地：云端这份丢弃，本地那份在下面单独追加
+            conflictsResolved++;
+            continue;
+        }
+        if (conflict) {
+            conflictsResolved++;
+            // 只有「留云端」才丢弃本地那份；「两个都留」本地那份还要在后面追加
+            if (decision === 'cloud') consumedLocal.add(conflict.localId);
+        }
+
+        const localSheet = localByAlias.get(cloudSheet.id);
+        if (localSheet) consumedLocal.add(localSheet.id);
+
+        const relation = relationOf.get(cloudSheet.id);
+        const { list, cloudCount, localCount } = mergeSheetItems(
+            cloudSheet,
+            localSheet,
+            relation,
+        );
+        fromCloud += cloudCount;
+        fromLocal += localCount;
+
+        // 冲突选「两个都留」时，云端这份改名避免重名
+        const title =
+            conflict && decision === 'both'
+                ? uniqueTitle(cloudSheet.title || localSheet?.title || '', takenTitles, '（云端）')
+                : cloudSheet.title || localSheet?.title || '';
+        takenTitles.add(title);
+
+        merged.push({ id: cloudSheet.id, title, musicList: list });
+    }
+
+    // 本地独有（含「冲突选留本地」的那份）追加在后面
+    for (const localSheet of local) {
+        if (consumedLocal.has(localSheet.id)) continue;
+        const list = dedupe(localSheet.musicList);
+        fromLocal += list.length;
+        const title = uniqueTitle(localSheet.title, takenTitles, '');
+        takenTitles.add(title);
+        merged.push({ id: localSheet.id, title, musicList: list });
+    }
+
+    return { sheets: merged, stats: { fromCloud, fromLocal, conflictsResolved } };
+}
+
+/** 按配对关系合成单个歌单的曲目 */
+function mergeSheetItems(
+    cloudSheet: IBackupPlaylist,
+    localSheet: IBackupPlaylist | undefined,
+    relation: SheetRelation | undefined,
+): { list: IMusic.IMusicItem[]; cloudCount: number; localCount: number } {
+    const localItems = localSheet?.musicList ?? [];
+
+    // 云端是超集（本地是旧的）：只用云端曲目
+    if (relation === 'cloudSuperset') {
+        const list = dedupe(cloudSheet.musicList);
+        return { list, cloudCount: list.length, localCount: 0 };
+    }
+
+    // 本地是超集（本地更新的）：只用本地曲目
+    if (relation === 'localSuperset') {
+        const list = dedupe(localItems);
+        return { list, cloudCount: 0, localCount: list.length };
+    }
+
+    // 并集：云端在前，本地独有的追加在后
+    const cloudKeys = new Set(cloudSheet.musicList.map(keyOf));
+    const seen = new Set<string>();
+    const list: IMusic.IMusicItem[] = [];
+    let cloudCount = 0;
+    let localCount = 0;
+
+    for (const item of cloudSheet.musicList) {
+        const key = keyOf(item);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const localItem = localItems.find((candidate) => keyOf(candidate) === key);
+        list.push(pickRicher(item, localItem));
+        cloudCount++;
+    }
+    for (const item of localItems) {
+        const key = keyOf(item);
+        if (cloudKeys.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        list.push(item);
+        localCount++;
+    }
+
+    return { list, cloudCount, localCount };
+}
+
+/** 标题重名时加后缀（再重名就加序号） */
+export function uniqueTitle(title: string, taken: Set<string>, suffix: string): string {
+    const base = title || '未命名歌单';
+    const first = suffix ? `${base}${suffix}` : base;
+    if (!taken.has(first)) return first;
+    for (let i = 2; i < 1000; i++) {
+        const candidate = `${first} (${i})`;
+        if (!taken.has(candidate)) return candidate;
+    }
+    return `${first} (${Date.now()})`;
 }
 
 /** 以 platform + id 作为去重键 */

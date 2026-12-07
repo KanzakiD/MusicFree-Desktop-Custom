@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyTombstones, compareSheets, decideBranch, mergePlaylists } from './syncLogic';
+import { matchSheets } from './sheetMatch';
 import type { IBackupPlaylist } from '@appTypes/infra/backup';
 
 const song = (platform: string, id: string, extra: Partial<IMusic.IMusicItem> = {}) =>
@@ -40,7 +41,7 @@ describe('mergePlaylists 合并规则', () => {
             sheets[0].musicList.map((item) => `${item.platform}${item.id}`),
             ['A1', 'A2', 'B3', 'B4'],
         );
-        assert.deepEqual(stats, { fromCloud: 2, fromLocal: 2 });
+        assert.deepEqual(stats, { fromCloud: 2, fromLocal: 2, conflictsResolved: 0 });
     });
 
     it('同一首歌（platform+id 相同）只保留一条，不重复', () => {
@@ -49,7 +50,7 @@ describe('mergePlaylists 合并规则', () => {
         const { sheets, stats } = mergePlaylists(cloud, local);
 
         assert.equal(sheets[0].musicList.length, 3);
-        assert.deepEqual(stats, { fromCloud: 2, fromLocal: 1 });
+        assert.deepEqual(stats, { fromCloud: 2, fromLocal: 1, conflictsResolved: 0 });
     });
 
     it('重复项取本地更完整的元数据', () => {
@@ -96,7 +97,7 @@ describe('mergePlaylists 合并规则', () => {
 
 describe('compareSheets 内容比对', () => {
     const K = (platform: string, id: string) => `${platform}\u0000${id}`;
-    const s = (id: string, keys: string[]) => ({ id, keys });
+    const s = (id: string, keys: string[]) => ({ id, title: id, keys });
 
     it('两边完全一致（含顺序）→ identical', () => {
         const cloud = [s('favorite', [K('A', '1'), K('A', '2')])];
@@ -166,7 +167,7 @@ describe('compareSheets 内容比对', () => {
 
 describe('删除墓碑（用户主动删歌不被补齐）', () => {
     const K = (platform: string, id: string) => `${platform}\u0000${id}`;
-    const s = (id: string, keys: string[]) => ({ id, keys });
+    const s = (id: string, keys: string[]) => ({ id, title: id, keys });
     const tomb = (platform: string, id: string) => ({ platform, musicId: id });
 
     it('云端有、本地删过 → 不算云端领先，走推删除', () => {
@@ -192,7 +193,7 @@ describe('删除墓碑（用户主动删歌不被补齐）', () => {
 
     it('本地删光了所有歌 → 仍然推删除，不能当新装全量拉回', () => {
         const cloud = [s('favorite', [K('A', '1'), K('A', '2')])];
-        const local: Array<{ id: string; keys: string[] }> = [];
+        const local: Array<{ id: string; title: string; keys: string[] }> = [];
         const r = compareSheets(cloud, local, [tomb('A', '1'), tomb('A', '2')]);
 
         assert.equal(r.cloudOnly, 0);
@@ -228,7 +229,7 @@ describe('删除墓碑（用户主动删歌不被补齐）', () => {
 
 describe('歌单墓碑（整单删除跨端生效）', () => {
     const K = (platform: string, id: string) => `${platform}\u0000${id}`;
-    const s = (id: string, keys: string[]) => ({ id, keys });
+    const s = (id: string, keys: string[]) => ({ id, title: id, keys });
 
     it('整单被删、云端还留着 → 该单曲目全部计入待推删除', () => {
         const cloud = [s('favorite', [K('A', '1')]), s('mine', [K('B', '2')])];
@@ -256,5 +257,160 @@ describe('歌单墓碑（整单删除跨端生效）', () => {
         const r = compareSheets(cloud, local, [], ['mine']);
         assert.equal(r.state, 'identical');
         assert.equal(r.deletedLocally, 0);
+    });
+});
+
+describe('歌单配对（跨端 id 不同时按内容识别）', () => {
+    const K = (platform: string, id: string) => `${platform}\u0000${id}`;
+    const sheet = (id: string, title: string, keys: string[]) => ({ id, title, keys });
+    const list = (id: string, title: string, keys: string[]) =>
+        ({ id, title, musicList: keys.map((k) => ({ platform: k.split('\u0000')[0], id: k.split('\u0000')[1] })) }) as any;
+
+    it('同 id 直接对应，不进配对', () => {
+        const m = matchSheets(
+            [sheet('favorite', '我喜欢', [K('A', '1')])],
+            [sheet('favorite', '我喜欢', [K('A', '1')])],
+        );
+        assert.equal(m.matches.length, 0);
+        assert.equal(m.conflicts.length, 0);
+    });
+
+    it('id 不同但内容相同 → 配对为 overlap', () => {
+        const m = matchSheets(
+            [sheet('cloud-1', '通勤', [K('A', '1'), K('A', '2')])],
+            [sheet('local-1', '通勤', [K('A', '1'), K('A', '2')])],
+        );
+        assert.equal(m.matches.length, 1);
+        assert.equal(m.matches[0].relation, 'overlap');
+        assert.equal(m.localAlias.get('local-1'), 'cloud-1');
+    });
+
+    it('本地是云端子集 → cloudSuperset（用曲目多的那份）', () => {
+        const m = matchSheets(
+            [sheet('cloud-1', '通勤', [K('A', '1'), K('A', '2'), K('A', '3')])],
+            [sheet('local-1', '通勤', [K('A', '1'), K('A', '2')])],
+        );
+        assert.equal(m.matches[0].relation, 'cloudSuperset');
+    });
+
+    it('云端是本地子集 → localSuperset', () => {
+        const m = matchSheets(
+            [sheet('cloud-1', '通勤', [K('A', '1')])],
+            [sheet('local-1', '通勤', [K('A', '1'), K('A', '2'), K('A', '3')])],
+        );
+        assert.equal(m.matches[0].relation, 'localSuperset');
+    });
+
+    it('互有对方没有的 → overlap', () => {
+        const m = matchSheets(
+            [sheet('cloud-1', '通勤', [K('A', '1'), K('A', '2')])],
+            [sheet('local-1', '通勤', [K('A', '1'), K('A', '3')])],
+        );
+        assert.equal(m.matches[0].relation, 'overlap');
+    });
+
+    it('同名但内容完全不重合 → 冲突', () => {
+        const m = matchSheets(
+            [sheet('cloud-1', '通勤', [K('A', '1'), K('A', '2')])],
+            [sheet('local-1', '通勤', [K('B', '8'), K('B', '9')])],
+        );
+        assert.equal(m.matches.length, 0);
+        assert.equal(m.conflicts.length, 1);
+        assert.equal(m.conflicts[0].title, '通勤');
+        assert.equal(m.conflicts[0].inter, 0);
+    });
+
+    it('名字不同且内容不重合 → 不配对也不报冲突，各自保留', () => {
+        const m = matchSheets(
+            [sheet('cloud-1', '摇滚', [K('A', '1')])],
+            [sheet('local-1', '通勤', [K('B', '8')])],
+        );
+        assert.equal(m.matches.length, 0);
+        assert.equal(m.conflicts.length, 0);
+    });
+
+    it('重叠率过低（< 50%）不配对', () => {
+        const m = matchSheets(
+            [sheet('cloud-1', 'A', [K('A', '1'), K('A', '2'), K('A', '3'), K('A', '4')])],
+            [sheet('local-1', 'A', [K('A', '1'), K('B', '7'), K('B', '8'), K('B', '9')])],
+        );
+        // 交集 1 / 较小方 4 = 0.25 < 0.5 → 不配对，同名 → 冲突
+        assert.equal(m.matches.length, 0);
+        assert.equal(m.conflicts.length, 1);
+    });
+
+    it('pair 后合并：云端超集只取云端曲目', () => {
+        const cloud = [list('cloud-1', '通勤', [K('A', '1'), K('A', '2'), K('A', '3')])];
+        const local = [list('local-1', '通勤', [K('A', '1'), K('A', '2')])];
+        const match = matchSheets(
+            cloud.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+            local.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+        );
+        const out = mergePlaylists(cloud, local, { match });
+        assert.equal(out.sheets.length, 1);
+        assert.equal(out.sheets[0].musicList.length, 3);
+        assert.equal(out.sheets[0].id, 'cloud-1');
+    });
+
+    it('pair 后合并：重叠取并集，云端在前', () => {
+        const cloud = [list('cloud-1', '通勤', [K('A', '1'), K('A', '2')])];
+        const local = [list('local-1', '通勤', [K('A', '1'), K('A', '3')])];
+        const match = matchSheets(
+            cloud.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+            local.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+        );
+        const out = mergePlaylists(cloud, local, { match });
+        assert.equal(out.sheets.length, 1);
+        assert.deepEqual(
+            out.sheets[0].musicList.map((i) => `${i.platform}${i.id}`),
+            ['A1', 'A2', 'A3'],
+        );
+    });
+
+    it('冲突选「两个都留」→ 云端那份自动改名', () => {
+        const cloud = [list('cloud-1', '通勤', [K('A', '1')])];
+        const local = [list('local-1', '通勤', [K('B', '8')])];
+        const match = matchSheets(
+            cloud.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+            local.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+        );
+        const out = mergePlaylists(cloud, local, {
+            match,
+            resolutions: { 'cloud-1|local-1': 'both' },
+        });
+        assert.equal(out.sheets.length, 2);
+        assert.equal(out.sheets[0].title, '通勤（云端）');
+        assert.equal(out.sheets[1].title, '通勤');
+        assert.equal(out.stats.conflictsResolved, 1);
+    });
+
+    it('冲突选「留本地」→ 只保留本地那份', () => {
+        const cloud = [list('cloud-1', '通勤', [K('A', '1')])];
+        const local = [list('local-1', '通勤', [K('B', '8')])];
+        const match = matchSheets(
+            cloud.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+            local.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+        );
+        const out = mergePlaylists(cloud, local, {
+            match,
+            resolutions: { 'cloud-1|local-1': 'local' },
+        });
+        assert.equal(out.sheets.length, 1);
+        assert.equal(out.sheets[0].id, 'local-1');
+    });
+
+    it('冲突选「留云端」→ 只保留云端那份', () => {
+        const cloud = [list('cloud-1', '通勤', [K('A', '1')])];
+        const local = [list('local-1', '通勤', [K('B', '8')])];
+        const match = matchSheets(
+            cloud.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+            local.map((c) => ({ id: c.id, title: c.title, keys: c.musicList.map((i: any) => `${i.platform}\u0000${i.id}`) })),
+        );
+        const out = mergePlaylists(cloud, local, {
+            match,
+            resolutions: { 'cloud-1|local-1': 'cloud' },
+        });
+        assert.equal(out.sheets.length, 1);
+        assert.equal(out.sheets[0].id, 'cloud-1');
     });
 });

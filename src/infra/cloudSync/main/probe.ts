@@ -11,11 +11,12 @@ import { DEFAULT_REMOTE_DIR, REMOTE_BACKUP_FILE } from '../common/constant';
 import type { ICloudStorage } from './cloudStorage';
 import { parseEnvelope } from './envelope';
 import { compareSheets, decideBranch, type ICompareResult, type ISheetKeys } from './syncLogic';
+import { matchSheets } from './sheetMatch';
 
 /** 探测结果（不含 success，由调用方补） */
 export type IProbeResult = Pick<
     ICloudSync.IConnectResult,
-    'remoteState' | 'remote' | 'local' | 'branch' | 'contentState' | 'diff'
+    'remoteState' | 'remote' | 'local' | 'branch' | 'contentState' | 'diff' | 'conflicts'
 >;
 
 /** 本地可导出歌单的统计 */
@@ -35,19 +36,25 @@ export function compareWithLocal(
 ): ICompareResult {
     const cloud: ISheetKeys[] = cloudSheets.map((sheet) => ({
         id: sheet.id,
+        title: sheet.title,
         keys: sheet.musicList.map((item) => compositeKey(item.platform, String(item.id))),
     }));
 
     const local: ISheetKeys[] = provider.getExportablePlaylists().map((sheet) => ({
         id: sheet.id,
+        title: sheet.title,
         keys: provider.getPlaylistKeys(sheet.id),
     }));
+
+    // 先配对：id 不同但内容相关的歌单（例如手机端传来的）要对齐，否则会被当成两个
+    const match = matchSheets(cloud, local);
 
     return compareSheets(
         cloud,
         local,
         provider.getTombstones(),
         provider.getSheetTombstones().map((t) => t.sheetId),
+        match,
     );
 }
 
@@ -89,6 +96,7 @@ export async function probeSnapshot(
                   orderDiffers: comparison.orderDiffers,
               }
             : undefined,
+        conflicts: comparison?.conflicts ?? [],
         remote: parsed
             ? {
                   sheetsCount: parsed.musicSheets.length,

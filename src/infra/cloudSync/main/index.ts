@@ -17,7 +17,7 @@ import fs from 'fs';
 import path from 'path';
 import type { IWindowManager } from '@appTypes/main/windowManager';
 import type { IAppConfig, IAppConfigReader, ConfigSource } from '@appTypes/infra/appConfig';
-import type { IBackupProvider } from '@appTypes/infra/backup';
+import type { IBackupPlaylist, IBackupProvider } from '@appTypes/infra/backup';
 import {
     DEFAULT_PORTS,
     DEFAULT_REMOTE_DIR,
@@ -38,7 +38,13 @@ import {
     localEnvelope,
     parseEnvelope,
 } from './envelope';
-import { applyTombstones, mergePlaylists, type ITombstoneKey } from './syncLogic';
+import {
+    applyTombstones,
+    mergePlaylists,
+    type ISheetKeys,
+    type ITombstoneKey,
+} from './syncLogic';
+import { matchSheets } from './sheetMatch';
 
 /** appConfig 的读写合集（主进程实例同时具备这两组能力） */
 type IAppConfigAccess = IAppConfigReader & {
@@ -237,7 +243,11 @@ export class CloudSyncManager {
             (): ICloudSync.IStatus => this.statusPayload(),
         );
 
-        ipcMain.handle(IPC.SYNC, (_evt, mode: ICloudSync.SyncMode) => this.sync(mode));
+        ipcMain.handle(
+            IPC.SYNC,
+            (_evt, mode: ICloudSync.SyncMode, resolutions?: Record<string, ICloudSync.ConflictResolution>) =>
+                this.sync(mode, resolutions),
+        );
 
         ipcMain.handle(IPC.REFRESH, () => this.refreshStatus());
     }
@@ -392,7 +402,10 @@ export class CloudSyncManager {
 
     // ─── 同步 ───
 
-    private async sync(mode: ICloudSync.SyncMode): Promise<ICloudSync.ISyncResult> {
+    private async sync(
+        mode: ICloudSync.SyncMode,
+        resolutions?: Record<string, ICloudSync.ConflictResolution>,
+    ): Promise<ICloudSync.ISyncResult> {
         const storage = this.storage;
         const auth = this.activeAuth;
         if (!storage || !auth) return { success: false, error: '尚未连接服务器' };
@@ -470,7 +483,15 @@ export class CloudSyncManager {
 
             // merge：云端在前，本地独有追加在后，整体覆盖写入本地，再把结果传回云端
             const local = localEnvelope(this.backupProvider);
-            const { sheets, stats } = mergePlaylists(cloud.musicSheets, local.musicSheets);
+            // 配对一次：id 不同但内容相关的歌单要对齐，再按关系合并
+            const match = matchSheets(
+                cloud.musicSheets.map(toSheetKeys),
+                local.musicSheets.map(toSheetKeys),
+            );
+            const { sheets, stats } = mergePlaylists(cloud.musicSheets, local.musicSheets, {
+                match,
+                resolutions,
+            });
             const result = this.backupProvider.importPlaylists(sheets, 'overwrite', undefined, {
                 preserveIds: true,
             });
@@ -536,3 +557,12 @@ export class CloudSyncManager {
 
 const cloudSync = new CloudSyncManager();
 export default cloudSync;
+
+/** 把歌单转成比对用的轻量结构 */
+function toSheetKeys(sheet: IBackupPlaylist): ISheetKeys {
+    return {
+        id: sheet.id,
+        title: sheet.title,
+        keys: sheet.musicList.map((item) => `${item.platform}\u0000${String(item.id)}`),
+    };
+}

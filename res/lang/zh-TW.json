@@ -747,6 +747,13 @@
         "refreshing": "整理中…",
         "refreshed": "狀態已更新",
         "auto_sync": "自動同步",
-        "auto_sync_hint": "改動後 15 秒自動上傳；每 30 分鐘檢查雲端是否有新歌。兩邊都有改動時會先問你。"
+        "auto_sync_hint": "改動後 15 秒自動上傳；每 30 分鐘檢查雲端是否有新歌。兩邊都有改動時會先問你。",
+        "conflict_hint": "發現 {{count}} 組同名但內容不同的歌單，請逐組選擇：",
+        "conflict_meta": "雲端 {{cloud}} 首 · 本機 {{local}} 首 · 共同 {{inter}} 首",
+        "conflict_local": "留本機",
+        "conflict_cloud": "留雲端",
+        "conflict_both": "兩個都留",
+        "conflict_note": "選「兩個都留」時，雲端那份會自動改名（加「（雲端）」後綴），不會覆蓋本機。",
+        "conflict_apply": "按選擇合併"
     }
 }

@@ -356,6 +356,38 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 - 打开弹窗时若已连接 → 后台 `refresh()` 一次，避免显示过期摘要
 - 「刷新」按钮：重新探测；网络断了会断开并说明原因，不留过期信息
 
+**歌单按内容配对（跨端 id 不一致时）**
+
+问题：手机端与桌面端给自建歌单生成的 id 各端随机，只按 id 对齐会把同一个歌单当成两个，
+合并后出现两个同名歌单各带一半歌曲。
+
+改法（`cloudSync/main/sheetMatch.ts`）——**只看内容，不看 id 也不看名字**：
+
+- `SHEET_OVERLAP_THRESHOLD = 0.5`，重叠率按**较小一方**计算
+- 先让 id 相同的直接对应（「我喜欢」两端都是 `favorite`）
+- 剩下的按重叠率**贪心配对**，一个歌单只配一次
+- 配对后按关系合并：
+  - `cloudSuperset`（本地是子集）→ 只用云端曲目
+  - `localSuperset`（云端是子集）→ 只用本地曲目
+  - `overlap`（互有对方没有的）→ 取并集，云端在前
+- 名字相同但重叠 < 阈值 → 记为 `conflicts`，界面逐组让用户选
+- 名字不同且不重合 → 各自保留，不打扰用户
+
+`compareSheets(..., match?)` 用 `localAlias` 把本地 id 归一化到云端 id，
+配对成功的歌单不会再被算成「各有一份」。有冲突时 `decideBranch` 直接返回 `ask`。
+
+冲突三选一（`ConflictPicker.tsx`）：
+
+| 选择 | 结果 |
+|---|---|
+| 留本地 | 云端那份丢弃 |
+| 留云端 | 本地那份丢弃 |
+| 两个都留 | 云端那份用 `uniqueTitle()` 改名（「（云端）」后缀，重名加序号） |
+
+**踩的坑**：`mergePlaylists` 里 `consumedLocal` 标记
+- 最初「留云端」没标记本地已消费 → 本地那份被重复追加，多出一个歌单
+- 补上后又导致「两个都留」只剩一份 → 最终只有 `decision === 'cloud'` 才标记
+
 **结构（为满足单文件 600 行上限而拆分）**
 
 | 文件 | 职责 |
@@ -363,6 +395,7 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 | `main/index.ts` | 连接管理、IPC、同步编排（539 行） |
 | `main/probe.ts` | `probeSnapshot / compareWithLocal / localSummary` |
 | `main/syncLogic.ts` | 纯函数：分支判定、内容比对、合并、墓碑过滤 |
+| `main/sheetMatch.ts` | 歌单按内容配对（子集/重叠/冲突判定） |
 | `main/autoSync.ts` | 防抖上传 + 定时拉取调度 |
 | `main/envelope.ts` | v1 信封的读写 |
 | `main/credentials.ts` | 密码的 DPAPI 加密存取 |

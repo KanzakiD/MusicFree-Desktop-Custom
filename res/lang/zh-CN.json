@@ -747,6 +747,13 @@
         "refreshing": "刷新中…",
         "refreshed": "状态已刷新",
         "auto_sync": "自动同步",
-        "auto_sync_hint": "改动后 15 秒自动上传；每 30 分钟检查云端是否有新歌。两边都有改动时会先问你。"
+        "auto_sync_hint": "改动后 15 秒自动上传；每 30 分钟检查云端是否有新歌。两边都有改动时会先问你。",
+        "conflict_hint": "发现 {{count}} 组同名但内容不同的歌单，请逐组选择：",
+        "conflict_meta": "云端 {{cloud}} 首 · 本地 {{local}} 首 · 共同 {{inter}} 首",
+        "conflict_local": "留本地",
+        "conflict_cloud": "留云端",
+        "conflict_both": "两个都留",
+        "conflict_note": "选「两个都留」时，云端那份会自动改名（加「（云端）」后缀），不会覆盖本地。",
+        "conflict_apply": "按选择合并"
     }
 }

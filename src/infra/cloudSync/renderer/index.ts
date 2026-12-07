@@ -57,8 +57,11 @@ class CloudSyncRenderer implements ICloudSync.ICloudSyncModule {
         return mod.onStatusChanged(cb);
     }
 
-    public sync(mode: ICloudSync.SyncMode): Promise<ICloudSync.ISyncResult> {
-        return mod.sync(mode);
+    public sync(
+        mode: ICloudSync.SyncMode,
+        resolutions?: Record<string, ICloudSync.ConflictResolution>,
+    ): Promise<ICloudSync.ISyncResult> {
+        return mod.sync(mode, resolutions);
     }
 
     public refresh(): Promise<ICloudSync.IConnectResult> {
