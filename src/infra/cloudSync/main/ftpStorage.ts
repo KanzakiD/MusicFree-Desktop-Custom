@@ -11,6 +11,7 @@
 import { Client, type FileInfo } from 'basic-ftp';
 import { Readable, Writable } from 'stream';
 import { CONNECT_TIMEOUT_MS } from '../common/constant';
+import { joinRemotePath } from './pathUtil';
 import type { ICloudAuth, ICloudEntry, ICloudStat, ICloudStorage } from './cloudStorage';
 
 /** 规范化远端路径：去掉前后斜杠，空串表示根目录 */
@@ -107,8 +108,14 @@ export class FtpStorage implements ICloudStorage {
 
     public async mkdir(dir: string): Promise<void> {
         const client = this.require();
-        // ensureDir 会逐级创建，已存在不报错
+        // ensureDir 会逐级创建并停在目标目录，已存在不报错；
+        // 建完回到根，避免影响后续操作
         await client.ensureDir(this.abs(dir));
+        try {
+            await client.cd('/');
+        } catch {
+            // 个别服务端不允许 cd /，后续都用绝对路径，不受影响
+        }
     }
 
     public async stat(file: string): Promise<ICloudStat | null> {
@@ -138,10 +145,13 @@ export class FtpStorage implements ICloudStorage {
         }
     }
 
-    /** 远端相对路径 → 绝对路径（根目录为空时直接用文件名） */
+    /**
+     * 远端相对路径 → 绝对路径。
+     * 必须是绝对路径：ensureDir() 会把工作目录切进目标目录，
+     * 相对路径会随之叠加成 musicfree/musicfree/xxx（服务端回 550）。
+     */
     private abs(relative: string): string {
-        const rel = normalize(relative);
-        return this.root ? (rel ? `${this.root}/${rel}` : this.root) : rel || '.';
+        return joinRemotePath(this.root, relative);
     }
 
     private require(): Client {
@@ -154,5 +164,11 @@ export class FtpStorage implements ICloudStorage {
 function isMissingPathError(error: unknown): boolean {
     const code = (error as { code?: number } | null)?.code;
     const message = error instanceof Error ? error.message : String(error);
-    return code === 550 || code === 521 || code === 450 || /no such file|not found/i.test(message);
+    return (
+        code === 550 ||
+        code === 521 ||
+        code === 450 ||
+        code === 553 ||
+        /no such file|not found|cannot find the path|does not exist/i.test(message)
+    );
 }

@@ -74,6 +74,8 @@ function describeError(error: unknown): string {
     if (/certificate|self.signed|depth zero/i.test(raw))
         return '服务器证书校验失败，可在下方允许自签名证书后重试';
     if (/ECONNRESET/i.test(raw)) return '连接被服务器中断';
+    if (/550|cannot find the path|no such file/i.test(raw))
+        return '远端目录不存在或当前账号没有写权限（检查远端目录名与账号权限）';
     return raw || '服务器连接失败';
 }
 

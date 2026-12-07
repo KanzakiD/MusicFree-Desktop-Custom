@@ -290,6 +290,15 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 **依赖**：`basic-ftp`、`ssh2-sftp-client`（`ssh2` 的 `cpu-features` 未安装，走纯 JS 回退）。
 
 **已知坑（写进代码注释）**：
+- **FTP 相对路径会叠加（2026-12-07 实测踩到，custom.11 修）**：`basic-ftp` 的
+  `ensureDir()` 实现是逐级 `MKD` + `cd`，**调用后工作目录已切进目标目录**。
+  原先用相对路径 `musicfree/backup.json` 写文件，实际变成
+  `/musicfree/musicfree/backup.json` → 服务端回 `550 The system cannot find the path`。
+  表现为「连接成功、但右上角弹 550，歌单没传上去」。
+  修法：抽 `pathUtil.joinRemotePath()`，FTP / SFTP 一律用**绝对路径**，
+  `mkdir` 后再 `cd('/')` 复位；`isMissingPathError` 补上 Windows FTP 服务端的
+  `cannot find the path` 措辞；错误提示翻译成「远端目录不存在或当前账号没有写权限」。
+  单测 `pathUtil.test.ts` 6 条守住"必须绝对、不能双斜杠"。
 - FTP 被动模式下 NAS 在 NAT 后需服务端「PASV 报告外部 IP」+ 路由器放行被动端口段，
   否则能登录却列不出目录
 - FTPS 证书域名必须与连接地址一致，用 IP 连会报证书不匹配

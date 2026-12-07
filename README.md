@@ -159,12 +159,12 @@
 老的 `upstream-v1.0.0` tag 仍保留，但再拿它对比会把官方 1.0.1 的近百个文件也算进"我的改动"，口径失真。
 
 ```bash
-git diff --shortstat v1.0.1 HEAD                 # 77 文件，+14856 / −7423
-git diff --shortstat v1.0.1 HEAD -- src res          # 只看代码：69 文件，+7193 / −36
+git diff --shortstat v1.0.1 HEAD                 # 79 文件，+14930 / −7423
+git diff --shortstat v1.0.1 HEAD -- src res          # 只看代码：71 文件，+7258 / −36
 git diff --name-status v1.0.1 HEAD                  # 逐文件状态
 ```
 
-其中**新增 29 个文件**：换源核心、换源弹窗、每日推荐、历史推荐、血缘表、壁纸遮罩面板、R2 客户端、逐字歌词兜底、云账号同步（三协议）等。
+其中**新增 31 个文件**：换源核心、换源弹窗、每日推荐、历史推荐、血缘表、壁纸遮罩面板、R2 客户端、逐字歌词兜底、云账号同步（三协议）等。
 
 以后上游再发新版，先 `git fetch upstream --tags`，用新 tag 作基线重新 diff，就能分清"我改的"和"上游又动过的"。
 本次融合的做法与 6 个冲突文件的处理，记在 [CUSTOM_CHANGES.md](./CUSTOM_CHANGES.md) 的「合版记录」。

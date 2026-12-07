@@ -9,19 +9,15 @@
 
 import SftpClient from 'ssh2-sftp-client';
 import { CONNECT_TIMEOUT_MS } from '../common/constant';
+import { joinRemotePath } from './pathUtil';
 import type { ICloudAuth, ICloudEntry, ICloudStat, ICloudStorage } from './cloudStorage';
-
-/** 规范化远端路径：去掉前导斜杠 */
-function normalize(p: string): string {
-    return p.replace(/^\/+/, '').replace(/\/+$/, '');
-}
 
 export class SftpStorage implements ICloudStorage {
     private client: SftpClient | null = null;
     private readonly root: string;
 
     constructor(private readonly auth: ICloudAuth) {
-        this.root = normalize(auth.remoteDir);
+        this.root = auth.remoteDir ?? '';
     }
 
 
@@ -126,10 +122,9 @@ export class SftpStorage implements ICloudStorage {
         }
     }
 
-    /** 远端相对路径 → 绝对路径；SFTP 用 POSIX 路径，根目录为空时用 / */
+    /** 远端相对路径 → 绝对 POSIX 路径（与 FTP 共用同一套拼接规则） */
     private abs(relative: string): string {
-        const rel = normalize(relative);
-        return this.root ? (rel ? `/${this.root}/${rel}` : `/${this.root}`) : `/${rel}`;
+        return joinRemotePath(this.root, relative);
     }
 
     private require(): SftpClient {
