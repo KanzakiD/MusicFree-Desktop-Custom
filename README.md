@@ -11,6 +11,7 @@
 > - 上游仓库：https://github.com/maotoumao/MusicFreeDesktop
 > - 上游原始说明（本仓库保留副本）：[README.upstream.md](./README.upstream.md)
 > - 本仓库所有改动明细：[CUSTOM_CHANGES.md](./CUSTOM_CHANGES.md)
+> - **跨端同步交接文档（给移动端）**：[docs/cross-platform-sync.md](./docs/cross-platform-sync.md)
 > - **下载（Windows x64）**：[Releases](https://github.com/KanzakiD/musicfree-desktop-custom/releases)
 >   —— 解压即用，**不要删掉 `portable/` 目录**，歌单存在里面
 
@@ -139,6 +140,9 @@
 | 名字不同、内容也不重合 | 本来就是两个歌单，各自保留 |
 
 选「两个都留」时，云端那份自动改名（加「（云端）」后缀），不会覆盖本地。
+
+> 手机端要接入同一份云端备份，请看 [跨端同步交接文档](./docs/cross-platform-sync.md)：
+> 里面写了文件格式、墓碑机制、歌单 id 问题，以及手机端需要做的清单。
 
 **自动同步**
 
