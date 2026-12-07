@@ -83,6 +83,11 @@ export interface IR2Summary {
 export interface IBackupProvider {
     /** 获取所有可导出歌单的元数据（排除 system 类型） */
     getExportablePlaylists(): Array<{ id: string; title: string }>;
+    /**
+     * 获取指定歌单的曲目标识序列（`platform\0id`，按 sort_order 排序）。
+     * 云同步比对用：只读两列，不解析 raw，1785 首约 1ms。
+     */
+    getPlaylistKeys(playlistId: string): string[];
     /** 获取指定歌单内全量 raw 数据 */
     getPlaylistMusicRaw(playlistId: string): IMusic.IMusicItem[];
     /**

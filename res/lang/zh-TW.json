@@ -729,12 +729,16 @@
         "status_remote_empty": "雲端還沒有備份",
         "status_remote_no_dir": "雲端還沒有目錄",
         "status_local": "本機 {{sheets}} 個歌單 / {{songs}} 首",
-        "choice_hint": "雲端與本機都有歌單，請選擇如何處理：",
+        "choice_hint": "兩邊內容不一致：雲端多 {{cloud}} 首、本機多 {{local}} 首。選一種處理方式：",
         "choice_merge": "合併（雲端在前）",
         "choice_replace": "用雲端覆蓋本機",
         "sync_failed": "同步失敗",
         "sync_upload_done": "已上傳 {{sheets}} 個歌單 / {{songs}} 首",
         "sync_download_done": "已從雲端還原 {{sheets}} 個歌單 / {{songs}} 首",
-        "sync_merge_done": "已合併 {{sheets}} 個歌單 / {{songs}} 首"
+        "sync_merge_done": "已合併 {{sheets}} 個歌單 / {{songs}} 首",
+        "content_identical": "兩邊內容一致，無需同步",
+        "order_differs": "注意：兩邊歌曲相同，只是排序不同。",
+        "choice_merge_desc": "合併：兩邊取聯集，雲端曲目排前、本機獨有排後；結果同時寫入本機與雲端。",
+        "choice_replace_desc": "覆蓋：本機獨有的 {{count}} 首會遺失，雲端保持不變。"
     }
 }

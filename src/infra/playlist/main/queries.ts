@@ -149,6 +149,17 @@ export function createQueries(db: Database.Database) {
 
         // ─── 导出 ────────────────────────────
 
+        /**
+         * 某歌单内的曲目标识序列（云同步比对用）。
+         * 只取两列、不碰 raw：1785 首约 1ms，而解析完整曲目要 5ms 以上。
+         */
+        getPlaylistKeys: db.prepare(`
+            SELECT r.platform, CAST(r.music_id AS TEXT) AS musicId
+            FROM sheet_music_relation r
+            WHERE r.sheet_id = ?
+            ORDER BY r.sort_order ASC
+        `),
+
         /** 某歌单内全量歌曲（导出用）：raw 为空的 slim 条目带上展示列，由调用方补全 */
         getPlaylistMusicRaw: db.prepare(`
             SELECT m.raw, m.platform, CAST(m.id AS TEXT) AS id, m.title, m.artist, m.album,

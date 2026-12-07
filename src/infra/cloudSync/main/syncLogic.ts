@@ -8,21 +8,115 @@ import { compositeKey } from '@common/mediaKey';
 import type { IBackupPlaylist } from '@appTypes/infra/backup';
 
 /** 首次连接该走哪条路 */
-export type IBranch = 'upload' | 'download' | 'ask';
+export type IBranch = 'upload' | 'download' | 'identical' | 'ask';
+
+/** 一边歌单的比对输入：id + 有序的曲目标识序列 */
+export interface ISheetKeys {
+    id: string;
+    keys: string[];
+}
+
+/** 内容比对结果 */
+export interface ICompareResult {
+    state: ICloudSync.ContentState;
+    /** 云端有、本地没有的曲目数 */
+    cloudOnly: number;
+    /** 本地有、云端没有的曲目数 */
+    localOnly: number;
+    /** 两边曲目集合相同，只是顺序不同 */
+    orderDiffers: boolean;
+}
 
 /**
- * 三种分支判定：
+ * 比对两边内容（不读取完整曲目，只比 platform\0id 序列）。
+ *
+ * 规则：
+ * - 逐歌单求差集；歌单 id 只在一侧出现时，该歌单的曲目全部计入独有
+ * - 无差异且顺序一致 → identical
+ * - 无差异但顺序不同 → 仍报 divergent（顺序是数据的一部分，交给用户决定）
+ * - 只有云端有新增 → cloudAhead（本地是云端子集，下载不会丢数据）
+ * - 只有本地有新增 → localAhead（云端是本地子集，上传不会丢数据）
+ * - 两边各有对方没有的 → diverged（真冲突，必须让用户选）
+ */
+export function compareSheets(cloud: ISheetKeys[], local: ISheetKeys[]): ICompareResult {
+    const cloudById = new Map(cloud.map((sheet) => [sheet.id, sheet.keys]));
+    const localById = new Map(local.map((sheet) => [sheet.id, sheet.keys]));
+
+    let cloudOnly = 0;
+    let localOnly = 0;
+    /** 集合一致但顺序不同 */
+    let orderDiffers = false;
+
+    // 两边的歌单 id 并集，逐个算差集
+    const ids = new Set([...cloudById.keys(), ...localById.keys()]);
+    for (const id of ids) {
+        const cloudKeys = cloudById.get(id) ?? [];
+        const localKeys = localById.get(id) ?? [];
+
+        const cloudSet = new Set(cloudKeys);
+        const localSet = new Set(localKeys);
+
+        for (const key of cloudSet) if (!localSet.has(key)) cloudOnly++;
+        for (const key of localSet) if (!cloudSet.has(key)) localOnly++;
+
+        // 只在一侧存在的歌单：曲目已全部计入独有，不再比顺序
+        if (!cloudById.has(id) || !localById.has(id)) continue;
+
+        if (!orderDiffers && cloudSet.size === localSet.size) {
+            // 集合大小相同且没有差集时才会走到这里，逐项比顺序
+            for (let i = 0; i < cloudKeys.length; i++) {
+                if (cloudKeys[i] !== localKeys[i]) {
+                    orderDiffers = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    let state: ICloudSync.ContentState;
+    if (cloudOnly === 0 && localOnly === 0 && !orderDiffers) {
+        state = 'identical';
+    } else if (cloudOnly === 0 && localOnly === 0) {
+        // 数据相同、顺序不同：按冲突处理，避免悄悄改掉用户排好的顺序
+        state = 'diverged';
+    } else if (localOnly === 0) {
+        state = 'cloudAhead';
+    } else if (cloudOnly === 0) {
+        state = 'localAhead';
+    } else {
+        state = 'diverged';
+    }
+
+    return { state, cloudOnly, localOnly, orderDiffers };
+}
+
+/**
+ * 首次连接该走哪条路：
  * - 远端没目录 / 空目录 → 全量上传
- * - 远端有备份、本地没有任何歌单曲目 → 云端覆盖本地
- * - 两边都有 → 交给用户选（合并 / 云端覆盖）
+ * - 远端有备份、本地一首歌都没有 → 云端覆盖本地
+ * - 内容一致 → 什么都不做
+ * - 一方是另一方的超集 → 自动补齐（不会丢数据，不必打扰用户）
+ * - 真冲突 → 交给用户选
  */
 export function decideBranch(
     remoteState: ICloudSync.RemoteState,
     localSongs: number,
+    comparison?: ICompareResult | null,
 ): IBranch {
     if (remoteState === 'noDir' || remoteState === 'empty') return 'upload';
     if (localSongs <= 0) return 'download';
-    return 'ask';
+    if (!comparison) return 'ask';
+
+    switch (comparison.state) {
+        case 'identical':
+            return 'identical';
+        case 'cloudAhead':
+            return 'download';
+        case 'localAhead':
+            return 'upload';
+        default:
+            return 'ask';
+    }
 }
 
 /** 合并结果统计 */

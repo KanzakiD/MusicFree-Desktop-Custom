@@ -30,7 +30,14 @@ import {
 import type { ICloudAuth, ICloudStorage } from './cloudStorage';
 import { FtpStorage } from './ftpStorage';
 import { SftpStorage } from './sftpStorage';
-import { decideBranch, mergePlaylists } from './syncLogic';
+import { compositeKey } from '@common/mediaKey';
+import {
+    compareSheets,
+    decideBranch,
+    mergePlaylists,
+    type ICompareResult,
+    type ISheetKeys,
+} from './syncLogic';
 
 /** appConfig 的读写合集（主进程实例同时具备这两组能力） */
 type IAppConfigAccess = IAppConfigReader & {
@@ -288,7 +295,12 @@ export class CloudSyncManager {
     private async snapshot(
         storage: ICloudStorage,
         config: ICloudSync.IConfig,
-    ): Promise<Pick<ICloudSync.IConnectResult, 'remoteState' | 'remote' | 'local' | 'branch'>> {
+    ): Promise<
+        Pick<
+            ICloudSync.IConnectResult,
+            'remoteState' | 'remote' | 'local' | 'branch' | 'contentState' | 'diff'
+        >
+    > {
         const remoteDir = config.remoteDir.trim() || DEFAULT_REMOTE_DIR;
         const entries = await storage.list(remoteDir);
 
@@ -310,10 +322,21 @@ export class CloudSyncManager {
         const raw = await storage.read(`${remoteDir}/${REMOTE_BACKUP_FILE}`);
         const parsed = raw ? this.parseEnvelope(raw) : null;
 
-        const branch = decideBranch('hasBackup', local.songsCount);
+        // 内容比对：只比 platform\0id 的有序序列，不解析完整曲目（1785 首约 1ms）
+        const comparison = parsed ? this.compareWithLocal(parsed.musicSheets) : null;
+        const branch = decideBranch('hasBackup', local.songsCount, comparison);
+
         return {
             remoteState: 'hasBackup',
             branch,
+            contentState: comparison?.state,
+            diff: comparison
+                ? {
+                      cloudOnly: comparison.cloudOnly,
+                      localOnly: comparison.localOnly,
+                      orderDiffers: comparison.orderDiffers,
+                  }
+                : undefined,
             remote: parsed
                 ? {
                       sheetsCount: parsed.musicSheets.length,
@@ -327,6 +350,23 @@ export class CloudSyncManager {
                 : undefined,
             local,
         };
+    }
+
+    /** 用轻量 key 序列比对云端与本地内容 */
+    private compareWithLocal(cloudSheets: IBackupPlaylist[]): ICompareResult {
+        const cloud: ISheetKeys[] = cloudSheets.map((sheet) => ({
+            id: sheet.id,
+            keys: sheet.musicList.map((item) => compositeKey(item.platform, String(item.id))),
+        }));
+
+        const local: ISheetKeys[] = this.backupProvider
+            .getExportablePlaylists()
+            .map((sheet) => ({
+                id: sheet.id,
+                keys: this.backupProvider.getPlaylistKeys(sheet.id),
+            }));
+
+        return compareSheets(cloud, local);
     }
 
     private localSummary(): ICloudSync.ILocalSummary {

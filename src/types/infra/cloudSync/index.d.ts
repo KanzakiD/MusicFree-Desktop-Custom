@@ -24,6 +24,25 @@ declare namespace ICloudSync {
     /** 远端目录的三种状态 */
     export type RemoteState = 'noDir' | 'empty' | 'hasBackup';
 
+    /**
+     * 两边内容的比对结论：
+     * - identical   完全一致（含顺序）
+     * - cloudAhead  云端有新增、本地没有独有的（下载补齐不会丢数据）
+     * - localAhead  本地有新增、云端没有独有的（上传补齐不会丢数据）
+     * - diverged    两边各有对方没有的（真冲突），或仅顺序不同
+     */
+    export type ContentState = 'identical' | 'cloudAhead' | 'localAhead' | 'diverged';
+
+    /** 差异明细 */
+    export interface IContentDiff {
+        /** 云端有、本地没有的曲目数 */
+        cloudOnly: number;
+        /** 本地有、云端没有的曲目数 */
+        localOnly: number;
+        /** 曲目集合相同、只是顺序不同 */
+        orderDiffers: boolean;
+    }
+
     /** 本地歌单摘要 */
     export interface ILocalSummary {
         sheetsCount: number;
@@ -48,8 +67,12 @@ declare namespace ICloudSync {
         remoteState?: RemoteState;
         remote?: IRemoteSummary;
         local?: ILocalSummary;
-        /** 主进程给出的首次连接分支（三种分支判定的唯一来源） */
-        branch?: 'upload' | 'download' | 'ask';
+        /** 主进程给出的首次连接分支（判定的唯一来源） */
+        branch?: 'upload' | 'download' | 'identical' | 'ask';
+        /** 两边内容比对结论 */
+        contentState?: ContentState;
+        /** 差异明细，用于在弹窗里写清「会丢多少首」 */
+        diff?: IContentDiff;
     }
 
     /** 同步方式 */

@@ -729,12 +729,16 @@
         "status_remote_empty": "云端还没有备份",
         "status_remote_no_dir": "云端还没有目录",
         "status_local": "本地 {{sheets}} 个歌单 / {{songs}} 首",
-        "choice_hint": "云端和本地都有歌单，请选择怎么处理：",
+        "choice_hint": "两边内容不一致：云端多 {{cloud}} 首、本地多 {{local}} 首。选一种处理方式：",
         "choice_merge": "合并（云端在前）",
         "choice_replace": "用云端覆盖本地",
         "sync_failed": "同步失败",
         "sync_upload_done": "已上传 {{sheets}} 个歌单 / {{songs}} 首",
         "sync_download_done": "已从云端恢复 {{sheets}} 个歌单 / {{songs}} 首",
-        "sync_merge_done": "已合并 {{sheets}} 个歌单 / {{songs}} 首"
+        "sync_merge_done": "已合并 {{sheets}} 个歌单 / {{songs}} 首",
+        "content_identical": "两边内容一致，无需同步",
+        "order_differs": "注意：两边歌曲相同，只是排序不同。",
+        "choice_merge_desc": "合并：两边取并集，云端曲目排前、本地独有排后；结果同时写入本地和云端。",
+        "choice_replace_desc": "覆盖：本地独有的 {{count}} 首会丢失，云端保持不变。"
     }
 }

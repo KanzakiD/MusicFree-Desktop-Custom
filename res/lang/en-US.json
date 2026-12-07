@@ -729,12 +729,16 @@
         "status_remote_empty": "No backup in the cloud yet",
         "status_remote_no_dir": "Remote folder does not exist yet",
         "status_local": "Local: {{sheets}} playlists / {{songs}} songs",
-        "choice_hint": "Both cloud and local have playlists. Choose how to proceed:",
+        "choice_hint": "Contents differ: cloud has {{cloud}} extra, local has {{local}} extra. Choose how to proceed:",
         "choice_merge": "Merge (cloud first)",
         "choice_replace": "Replace local with cloud",
         "sync_failed": "Sync failed",
         "sync_upload_done": "Uploaded {{sheets}} playlists / {{songs}} songs",
         "sync_download_done": "Restored {{sheets}} playlists / {{songs}} songs from cloud",
-        "sync_merge_done": "Merged {{sheets}} playlists / {{songs}} songs"
+        "sync_merge_done": "Merged {{sheets}} playlists / {{songs}} songs",
+        "content_identical": "Both sides are identical, nothing to sync",
+        "order_differs": "Note: same songs on both sides, only the order differs.",
+        "choice_merge_desc": "Merge: union of both sides, cloud songs first, local-only songs appended; result is written to both local and cloud.",
+        "choice_replace_desc": "Replace: {{count}} local-only songs will be lost; cloud stays unchanged."
     }
 }

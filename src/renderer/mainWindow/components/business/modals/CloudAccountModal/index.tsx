@@ -45,6 +45,8 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
     const [localSummary, setLocalSummary] = useState<ICloudSync.ILocalSummary | null>(null);
     /** 两边都有歌单时，等用户选合并还是覆盖 */
     const [needChoice, setNeedChoice] = useState(false);
+    /** 差异明细，用于在弹窗里写清会丢多少首 */
+    const [diff, setDiff] = useState<ICloudSync.IContentDiff | null>(null);
 
     // 载入已保存的配置
     useEffect(() => {
@@ -147,11 +149,16 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
             setRemoteSummary(result.remote ?? null);
             setLocalSummary(result.local ?? null);
 
-            // 三种分支由主进程统一判定，界面只负责执行或让用户选
+            setDiff(result.diff ?? null);
+
+            // 分支由主进程统一判定：
+            // 一致 → 不写库；单边领先 → 自动补齐；真冲突 → 才让用户选
             if (result.branch === 'upload') {
                 await runSync('upload');
             } else if (result.branch === 'download') {
                 await runSync('download');
+            } else if (result.branch === 'identical') {
+                showToast(t('cloud_sync.content_identical'), { type: 'success' });
             } else {
                 setNeedChoice(true);
             }
@@ -199,6 +206,7 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
             await cloudSync.disconnect();
             setConnected(false);
             setNeedChoice(false);
+            setDiff(null);
             setRemoteState(null);
             setRemoteSummary(null);
         } finally {
@@ -336,7 +344,17 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                 {/* 冲突选择 */}
                 {needChoice && (
                     <div className="cloud-account__choice">
-                        <p>{t('cloud_sync.choice_hint')}</p>
+                        <p>
+                            {t('cloud_sync.choice_hint', {
+                                cloud: diff?.cloudOnly ?? 0,
+                                local: diff?.localOnly ?? 0,
+                            })}
+                        </p>
+                        {diff?.orderDiffers && (
+                            <p className="cloud-account__choice-note">
+                                {t('cloud_sync.order_differs')}
+                            </p>
+                        )}
                         <div className="cloud-account__choice-actions">
                             <button
                                 type="button"
@@ -355,6 +373,14 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                                 {t('cloud_sync.choice_replace')}
                             </button>
                         </div>
+                        <p className="cloud-account__choice-note">
+                            {t('cloud_sync.choice_merge_desc')}
+                        </p>
+                        <p className="cloud-account__choice-note">
+                            {t('cloud_sync.choice_replace_desc', {
+                                count: diff?.localOnly ?? 0,
+                            })}
+                        </p>
                     </div>
                 )}
 
