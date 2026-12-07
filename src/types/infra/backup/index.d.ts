@@ -88,6 +88,18 @@ export interface IBackupProvider {
      * 云同步比对用：只读两列，不解析 raw，1785 首约 1ms。
      */
     getPlaylistKeys(playlistId: string): string[];
+
+    /**
+     * 云同步用：读取全部删除墓碑。
+     * 同步时据此区分「用户主动删除」与「另一端新增」，避免删掉的歌被补回来。
+     */
+    getTombstones(): Array<{ platform: string; musicId: string; deletedAt: number }>;
+
+    /** 云同步用：清理早于指定时间戳的墓碑（超过保留期的认为同步已完成） */
+    cleanExpiredTombstones(before: number): void;
+
+    /** 云同步用：读取被删掉的歌单 id（整单删除也要跨端生效） */
+    getSheetTombstones(): Array<{ sheetId: string; deletedAt: number }>;
     /** 获取指定歌单内全量 raw 数据 */
     getPlaylistMusicRaw(playlistId: string): IMusic.IMusicItem[];
     /**

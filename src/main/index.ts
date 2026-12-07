@@ -113,7 +113,12 @@ async function bootstrapInfra(windowManager: IWindowManager) {
     });
 
     database.setup();
-    playlistManager.setup({ db: database, windowManager });
+    playlistManager.setup({
+        db: database,
+        windowManager,
+        // 歌单有用户改动时通知云同步做防抖上传
+        onChanged: () => cloudSync.notifyLocalChange(),
+    });
     mediaMeta.setup({ db: database, windowManager });
 
     const mediaMetaProvider = mediaMeta.getProvider();

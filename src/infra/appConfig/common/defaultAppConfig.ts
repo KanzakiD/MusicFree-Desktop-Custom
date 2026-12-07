@@ -64,6 +64,11 @@ const defaultAppConfig: IAppConfig = {
     'cloud.username': '',
     'cloud.remoteDir': 'musicfree',
     'cloud.allowSelfSigned': false,
+    // 启动时自动尝试连接（失败静默，不打扰）
+    'cloud.autoConnect': true,
+    // 自动同步：本地改完防抖上传，另按间隔拉取对面变更
+    'cloud.autoSync': true,
+    'cloud.syncIntervalMinutes': 30,
     'normal.language': 'zh-CN',
     'normal.launchAtLogin': false,
     'normal.reduceEffects': false,

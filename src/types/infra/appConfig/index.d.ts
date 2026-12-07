@@ -127,6 +127,12 @@ interface _IAppConfig {
     'cloud.remoteDir': string;
     /** 接受自签名 / 域名不匹配的证书（仅 FTPS 生效） */
     'cloud.allowSelfSigned': boolean;
+    /** 启动时自动尝试连接（失败静默，不打扰） */
+    'cloud.autoConnect': boolean;
+    /** 自动同步：本地改完防抖上传，并按间隔拉取云端变更 */
+    'cloud.autoSync': boolean;
+    /** 定时拉取间隔（分钟） */
+    'cloud.syncIntervalMinutes': number;
     /** 用户名 */
     'backup.webdav.username': string;
     /** 密码 */

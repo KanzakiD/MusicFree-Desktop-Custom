@@ -304,7 +304,7 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 - FTPS 证书域名必须与连接地址一致，用 IP 连会报证书不匹配
 - SFTP 需 NAS 开启 SSH；部分机型只允许密钥 / keyboard-interactive
 
-**本期范围**：手动同步 + 三种分支 + 冲突选择。断线补同步、删除墓碑、自动轮询下一阶段做。
+**本期范围**：手动同步 + 三种分支 + 冲突选择。
 
 **内容校验（custom.12 补）**：原先只要「本地有歌 + 云端有备份」就弹窗，两边都是 1785 首也问，
 且「合并」没说清会同时覆盖两边 —— 主人指出后改掉。
@@ -319,6 +319,54 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 - 弹窗文案写死：合并说明「取并集、云端在前、结果同时写本地和云端」；
   覆盖说明「本地独有的 X 首会丢失」
 - 顺序不同（集合相同）也归为 `diverged`，不悄悄改用户排好的顺序
+
+**删除墓碑（三次迭代后的最终形态）**
+
+问题：用户在本地删歌，重连时系统只看到「云端有、本地没有」，无法区分
+「用户删的」和「还没同步到的」，于是按「云端领先」补齐 → 删掉的歌又回来了。
+
+- 数据库 v7：`cloud_sync_tombstone(platform, music_id, deleted_at)`
+- 数据库 v8：`cloud_sync_sheet_tombstone(sheet_id, deleted_at)`
+- 写入点：从歌单移除、从所有歌单移除（删本地文件）、**清空歌单**、**删除整个歌单**
+- **换源替换不写墓碑**（是替换不是删除）
+- 重新加入同一首歌 / 同 id 歌单重建 → **清墓碑**
+- `compareSheets(cloud, local, songTombstones, sheetTombstones)`：
+  云端有、本地无、有墓碑 → 计入 `deletedLocally`，不算 `cloudOnly`
+- 整单被删：该歌单全部曲目计入待推删除
+- `applyTombstones(sheets, songTombstones, sheetTombstones)`：从云端数据里剔除
+- 分支 `pushDeletes`：用过滤后的云端数据重写 `backup.json`，并把墓碑写进 `sync-meta.json`
+- 墓碑 30 天过期（`TOMBSTONE_RETENTION_MS`）
+
+**自动同步（`cloudSync/main/autoSync.ts` 的 `AutoSyncScheduler`）**
+
+- `playlist.broadcastPlaylistEvent` 只在 `origin === 'user'` 时回调 `onChanged`
+  → `main/index.ts` 注入 `cloudSync.notifyLocalChange()`
+- **防抖 15 秒**（`AUTO_UPLOAD_DEBOUNCE_MS`）：连续操作只上传一次
+- 上传前先 probe，只在 `upload / pushDeletes` 时动；`download / ask / identical` 不自动写
+- **定时拉取**每 30 分钟（`cloud.syncIntervalMinutes`），只在 `download / pushDeletes` 时动
+- 真冲突一律不自动处理，避免覆盖另一台设备刚加的歌
+- `sync()` 带 `isSyncing` 互斥锁，上传与拉取不会同时跑
+- 配置：`cloud.autoSync`（默认 true）、`cloud.syncIntervalMinutes`（默认 30）
+
+**启动自动连接与状态刷新**
+
+- `cloud.autoConnect`（默认 true）：启动 1.5 秒后静默尝试连接，失败后 8 秒重试一次
+- 失败不弹 toast，只在弹窗里显示「连接不可用：原因」
+- `IPC.STATUS_CHANGED` 广播：自动连接完成 / 断开时，已打开的弹窗实时更新
+- 打开弹窗时若已连接 → 后台 `refresh()` 一次，避免显示过期摘要
+- 「刷新」按钮：重新探测；网络断了会断开并说明原因，不留过期信息
+
+**结构（为满足单文件 600 行上限而拆分）**
+
+| 文件 | 职责 |
+|---|---|
+| `main/index.ts` | 连接管理、IPC、同步编排（539 行） |
+| `main/probe.ts` | `probeSnapshot / compareWithLocal / localSummary` |
+| `main/syncLogic.ts` | 纯函数：分支判定、内容比对、合并、墓碑过滤 |
+| `main/autoSync.ts` | 防抖上传 + 定时拉取调度 |
+| `main/envelope.ts` | v1 信封的读写 |
+| `main/credentials.ts` | 密码的 DPAPI 加密存取 |
+| `main/errors.ts` | 错误翻译 |
 
 **验证**：`tsc` / `eslint` 通过；`npm test` **234/234**（新增 10 条：4 条分支 + 6 条合并）。
 

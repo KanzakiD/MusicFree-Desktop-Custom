@@ -130,6 +130,12 @@
         line-height: 1.5;
     }
 
+    &__hint {
+        font-size: var(--text-caption-size);
+        color: var(--color-text-tertiary);
+        opacity: 0.85;
+    }
+
     &__choice {
         padding: 10px;
         border: 1px solid var(--color-border-subtle);

@@ -42,12 +42,20 @@ class PlaylistManager {
     private db!: IDatabaseProvider;
     private queries!: IPlaylistQueries;
     private windowManager!: IWindowManager;
+    /** 歌单变更回调（云同步用来触发自动上传） */
+    private onChanged?: () => void;
     private orphanCleanupTimer: ReturnType<typeof setTimeout> | null = null;
 
-    public setup(deps: { db: IDatabaseProvider; windowManager: IWindowManager }) {
+    public setup(deps: {
+        db: IDatabaseProvider;
+        windowManager: IWindowManager;
+        /** 歌单有变更时回调（云同步的自动上传靠它） */
+        onChanged?: () => void;
+    }) {
         if (this.isSetup) return;
 
         this.db = deps.db;
+        this.onChanged = deps.onChanged;
         const db = deps.db.getDatabase();
         this.queries = createQueries(db);
         this.windowManager = deps.windowManager;
@@ -101,6 +109,8 @@ class PlaylistManager {
                 sortOrder: minOrder - 1,
                 addedAt: now,
             });
+            // 重新加回来时清墓碑，否则另一端会照着墓碑把它删掉
+            this.clearTombstones([{ platform: musicItem.platform, id: sid }]);
         })();
         this.broadcastPlaylistEvent({ origin: 'internal', sheetId: playlistId });
     }
@@ -115,9 +125,15 @@ class PlaylistManager {
             platform,
             musicId: String(musicId),
         });
+        // 云同步：只有从用户歌单删除才算「主动删歌」；
+        // 播放队列 / 已下载属于系统歌单，删掉不写墓碑
+        if (playlistId !== PLAY_QUEUE_PLAYLIST_ID && playlistId !== DOWNLOADED_PLAYLIST_ID) {
+            this.recordTombstones([{ platform, id: musicId }]);
+        }
         this.scheduleOrphanCleanup();
         this.broadcastPlaylistEvent({ origin: 'internal', sheetId: playlistId });
     }
+
 
     /**
      * 返回 downloadManager 所需的 DI 适配器。
@@ -171,6 +187,33 @@ class PlaylistManager {
                     musicId: string;
                 }>;
                 return rows.map((row) => compositeKey(row.platform, String(row.musicId)));
+            },
+
+            /** 云同步用：读取全部删除墓碑 */
+            getTombstones: (): Array<{
+                platform: string;
+                musicId: string;
+                deletedAt: number;
+            }> => {
+                return this.queries.getTombstones.all() as Array<{
+                    platform: string;
+                    musicId: string;
+                    deletedAt: number;
+                }>;
+            },
+
+            /** 云同步用：清理早于指定时间的墓碑 */
+            cleanExpiredTombstones: (before: number): void => {
+                this.queries.cleanExpiredTombstones.run({ before });
+                this.queries.cleanExpiredSheetTombstones.run({ before });
+            },
+
+            /** 云同步用：读取被删掉的歌单 id */
+            getSheetTombstones: (): Array<{ sheetId: string; deletedAt: number }> => {
+                return this.queries.getSheetTombstones.all() as Array<{
+                    sheetId: string;
+                    deletedAt: number;
+                }>;
             },
 
             /** 获取指定歌单内全量数据；没有完整数据的 slim 条目用展示字段导出，不丢歌 */
@@ -290,6 +333,11 @@ class PlaylistManager {
                                 sortOrder: ++maxOrder,
                                 addedAt: now,
                             });
+                            // 备份里恢复回来的歌，清掉对应墓碑（用户重新要了它）
+                            this.queries.deleteTombstone.run({
+                                platform: item.platform,
+                                musicId: sid,
+                            });
                         }
                         totalSongs += playlist.musicList.length;
                     })();
@@ -301,6 +349,42 @@ class PlaylistManager {
                 return { sheetsCount: playlists.length, songsCount: totalSongs };
             },
         };
+    }
+
+    /**
+     * 记删除墓碑（云同步用）。
+     * 同步时据此区分「本地主动删除」和「另一端新增」，否则删掉的歌会被补齐回来。
+     */
+    private recordTombstones(items: Array<{ platform: string; id: string | number }>): void {
+        const now = Date.now();
+        const write = this.db.getDatabase().transaction(() => {
+            for (const item of items) {
+                this.queries.upsertTombstone.run({
+                    platform: item.platform,
+                    musicId: String(item.id),
+                    deletedAt: now,
+                });
+            }
+        });
+        write();
+    }
+
+    /**
+     * 云同步：清掉整单墓碑。
+     * 同 id 的歌单被重新创建时调用，否则另一端会照着墓碑把这个歌单删掉。
+     */
+    private clearSheetTombstone(sheetId: string): void {
+        this.queries.deleteSheetTombstone.run({ sheetId });
+    }
+
+    /** 歌曲重新加入歌单时清掉墓碑，避免另一端照着墓碑把它误删 */
+    private clearTombstones(items: Array<{ platform: string; id: string | number }>): void {
+        for (const item of items) {
+            this.queries.deleteTombstone.run({
+                platform: item.platform,
+                musicId: String(item.id),
+            });
+        }
     }
 
     private registerIpcHandlers() {
@@ -339,6 +423,8 @@ class PlaylistManager {
                     updatedAt: now,
                 };
                 this.queries.insertPlaylist.run(playlist);
+                // 同 id 的歌单被重新建出来，清掉旧的整单墓碑
+                this.clearSheetTombstone(playlist.id);
                 this.broadcastPlaylistEvent({ origin: 'user' });
                 return { ...playlist, worksNum: 0, latestArtwork: null } as ILocalPlaylistMeta;
             },
@@ -353,6 +439,11 @@ class PlaylistManager {
             }
             this.queries.clearPlaylistRelations.run(playlistId);
             this.queries.deletePlaylist.run(playlistId);
+            // 云同步：记住整个歌单被删了，否则另一端还留着的同名歌单会被重新上传回来
+            this.queries.upsertSheetTombstone.run({
+                sheetId: playlistId,
+                deletedAt: Date.now(),
+            });
             this.scheduleOrphanCleanup();
             this.broadcastPlaylistEvent({ origin: 'user' });
         });
@@ -374,7 +465,28 @@ class PlaylistManager {
         });
 
         ipcMain.handle(IPC.CLEAR_PLAYLIST, (_evt, playlistId: string) => {
-            this.queries.clearPlaylistRelations.run(playlistId);
+            const db = this.db.getDatabase();
+            db.transaction(() => {
+                // 清空前先记墓碑：清掉的歌不能再被云端补回来
+                if (
+                    playlistId !== PLAY_QUEUE_PLAYLIST_ID &&
+                    playlistId !== DOWNLOADED_PLAYLIST_ID
+                ) {
+                    const keys = this.queries.getPlaylistKeys.all(playlistId) as Array<{
+                        platform: string;
+                        musicId: string;
+                    }>;
+                    const deletedAt = Date.now();
+                    for (const row of keys) {
+                        this.queries.upsertTombstone.run({
+                            platform: row.platform,
+                            musicId: String(row.musicId),
+                            deletedAt,
+                        });
+                    }
+                }
+                this.queries.clearPlaylistRelations.run(playlistId);
+            })();
             this.scheduleOrphanCleanup();
             this.broadcastPlaylistEvent({ origin: 'user', sheetId: playlistId });
         });
@@ -435,6 +547,11 @@ class PlaylistManager {
                                 sortOrder: startOrder + i,
                                 addedAt: now,
                             });
+                            // 重新加回来时清墓碑
+                            this.queries.deleteTombstone.run({
+                                platform: item.platform,
+                                musicId: sid,
+                            });
                         }
                         for (const { platform, id } of artworkCandidates.values()) {
                             const row = this.queries.getMusicItemArtwork.get(platform, id) as
@@ -469,6 +586,20 @@ class PlaylistManager {
                             musicId: String(item.id),
                         });
                     }
+                    // 云同步：从用户歌单主动移除才记墓碑
+                    if (
+                        playlistId !== PLAY_QUEUE_PLAYLIST_ID &&
+                        playlistId !== DOWNLOADED_PLAYLIST_ID
+                    ) {
+                        const deletedAt = Date.now();
+                        for (const item of items) {
+                            this.queries.upsertTombstone.run({
+                                platform: item.platform,
+                                musicId: String(item.id),
+                                deletedAt,
+                            });
+                        }
+                    }
                 });
                 removeMany(musicBases);
                 this.scheduleOrphanCleanup();
@@ -479,11 +610,18 @@ class PlaylistManager {
         ipcMain.handle(IPC.REMOVE_FROM_ALL_PLAYLISTS, (_evt, musicBases: IMedia.IMediaBase[]) => {
             const db = this.db.getDatabase();
             db.transaction(() => {
+                const deletedAt = Date.now();
                 for (const item of musicBases) {
                     this.queries.removeFromAllPlaylists.run({
                         platform: item.platform,
                         musicId: String(item.id),
                         excludeSheetId: PLAY_QUEUE_PLAYLIST_ID,
+                    });
+                    // 删除本地文件也是主动删歌，记墓碑防止被云端补回
+                    this.queries.upsertTombstone.run({
+                        platform: item.platform,
+                        musicId: String(item.id),
+                        deletedAt,
                     });
                 }
             })();
@@ -844,6 +982,8 @@ class PlaylistManager {
      * - origin: 'internal' 表示 main 内部模块触发，renderer 需拉取 musicList。
      */
     private broadcastPlaylistEvent(event: IPlaylistEvent) {
+        // 用户手动改的才通知云同步；系统内部搬运（例如清理）不算
+        if (event.origin === 'user') this.onChanged?.();
         this.windowManager.broadcast(IPC.PLAYLIST_EVENT, event);
     }
 

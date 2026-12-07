@@ -739,6 +739,14 @@
         "content_identical": "兩邊內容一致，無需同步",
         "order_differs": "注意：兩邊歌曲相同，只是排序不同。",
         "choice_merge_desc": "合併：兩邊取聯集，雲端曲目排前、本機獨有排後；結果同時寫入本機與雲端。",
-        "choice_replace_desc": "覆蓋：本機獨有的 {{count}} 首會遺失，雲端保持不變。"
+        "choice_replace_desc": "覆蓋：本機獨有的 {{count}} 首會遺失，雲端保持不變。",
+        "sync_delete_done": "已把 {{count}} 條刪除同步到雲端",
+        "auto_connect": "啟動時自動連線",
+        "auto_connect_failed": "連線不可用：{{reason}}",
+        "refresh": "重新整理",
+        "refreshing": "整理中…",
+        "refreshed": "狀態已更新",
+        "auto_sync": "自動同步",
+        "auto_sync_hint": "改動後 15 秒自動上傳；每 30 分鐘檢查雲端是否有新歌。兩邊都有改動時會先問你。"
     }
 }

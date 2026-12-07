@@ -739,6 +739,14 @@
         "content_identical": "Both sides are identical, nothing to sync",
         "order_differs": "Note: same songs on both sides, only the order differs.",
         "choice_merge_desc": "Merge: union of both sides, cloud songs first, local-only songs appended; result is written to both local and cloud.",
-        "choice_replace_desc": "Replace: {{count}} local-only songs will be lost; cloud stays unchanged."
+        "choice_replace_desc": "Replace: {{count}} local-only songs will be lost; cloud stays unchanged.",
+        "sync_delete_done": "Synced {{count}} deletions to cloud",
+        "auto_connect": "Auto-connect on startup",
+        "auto_connect_failed": "Connection unavailable: {{reason}}",
+        "refresh": "Refresh",
+        "refreshing": "Refreshing…",
+        "refreshed": "Status refreshed",
+        "auto_sync": "Auto sync",
+        "auto_sync_hint": "Uploads 15s after changes; checks cloud for new songs every 30 min. Asks you when both sides changed."
     }
 }

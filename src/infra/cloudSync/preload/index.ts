@@ -35,8 +35,21 @@ const mod = {
 
     isConnected: (): Promise<boolean> => ipcRenderer.invoke(IPC.IS_CONNECTED),
 
+    getStatus: (): Promise<ICloudSync.IStatus> => ipcRenderer.invoke(IPC.GET_STATUS),
+
+    onStatusChanged: (cb: (status: ICloudSync.IStatus) => void): (() => void) => {
+        const handler = (_evt: Electron.IpcRendererEvent, status: ICloudSync.IStatus) =>
+            cb(status);
+        ipcRenderer.on(IPC.STATUS_CHANGED, handler);
+        return () => {
+            ipcRenderer.removeListener(IPC.STATUS_CHANGED, handler);
+        };
+    },
+
     sync: (mode: ICloudSync.SyncMode): Promise<ICloudSync.ISyncResult> =>
         ipcRenderer.invoke(IPC.SYNC, mode),
+
+    refresh: (): Promise<ICloudSync.IConnectResult> => ipcRenderer.invoke(IPC.REFRESH),
 };
 
 contextBridge.exposeInMainWorld(CONTEXT_BRIDGE_KEY, mod);

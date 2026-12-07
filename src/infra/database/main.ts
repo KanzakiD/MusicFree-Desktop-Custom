@@ -220,6 +220,38 @@ class DatabaseInfra implements IDatabaseProvider {
                     ALTER TABLE local_music ADD COLUMN channels INTEGER;
                 `);
             },
+
+            // ─── v6 → v7: 云同步删除墓碑 ───
+            // 只用于云同步：记住「某首歌被用户主动删了、什么时候删的」，
+            // 同步时据此区分「本地删除」和「另一端新增」，避免删掉的歌被补齐回来。
+            (db) => {
+                db.exec(`
+                    CREATE TABLE IF NOT EXISTS cloud_sync_tombstone (
+                        platform   TEXT NOT NULL,
+                        music_id   TEXT NOT NULL,
+                        deleted_at INTEGER NOT NULL,
+                        PRIMARY KEY (platform, music_id)
+                    );
+
+                    CREATE INDEX IF NOT EXISTS idx_tombstone_deleted_at
+                        ON cloud_sync_tombstone(deleted_at);
+                `);
+            },
+
+            // ─── v7 → v8: 歌单级删除墓碑 ───
+            // 歌曲有墓碑不会回来，但歌单本身如果没记录，另一端还留着会被当成
+            // 「本地有、云端没有」重新上传回来。这张表记住「哪个歌单被删了」。
+            (db) => {
+                db.exec(`
+                    CREATE TABLE IF NOT EXISTS cloud_sync_sheet_tombstone (
+                        sheet_id   TEXT PRIMARY KEY,
+                        deleted_at INTEGER NOT NULL
+                    );
+
+                    CREATE INDEX IF NOT EXISTS idx_sheet_tombstone_deleted_at
+                        ON cloud_sync_sheet_tombstone(deleted_at);
+                `);
+            },
         ];
 
         if (currentVersion < migrations.length) {

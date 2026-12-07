@@ -214,6 +214,65 @@ export function createQueries(db: Database.Database) {
               AND sheet_id != @excludeSheetId
         `),
 
+        // ─── 云同步删除墓碑 ──────────────────
+        //
+        // 只记录「用户主动删歌」，用于同步时区分「本地删除」与「另一端新增」。
+        // 换源替换（REPLACE_MUSIC_IN_SHEETS）不写墓碑——那是替换不是删除。
+
+        /** 记一条墓碑；同一首歌重复删除时更新删除时间 */
+        upsertTombstone: db.prepare(`
+            INSERT INTO cloud_sync_tombstone (platform, music_id, deleted_at)
+            VALUES (@platform, @musicId, @deletedAt)
+            ON CONFLICT(platform, music_id) DO UPDATE SET deleted_at = @deletedAt
+        `),
+
+        /** 批量记墓碑（清空歌单等场景） */
+        upsertTombstones: db.prepare(`
+            INSERT INTO cloud_sync_tombstone (platform, music_id, deleted_at)
+            VALUES (@platform, @musicId, @deletedAt)
+            ON CONFLICT(platform, music_id) DO UPDATE SET deleted_at = @deletedAt
+        `),
+
+        /** 同一首歌重新加回歌单时清掉墓碑，避免另一端被误删 */
+        deleteTombstone: db.prepare(`
+            DELETE FROM cloud_sync_tombstone
+            WHERE platform = @platform AND music_id = @musicId
+        `),
+
+        /** 读全部墓碑（云同步比对用） */
+        getTombstones: db.prepare(`
+            SELECT platform, CAST(music_id AS TEXT) AS musicId, deleted_at AS deletedAt
+            FROM cloud_sync_tombstone
+        `),
+
+        /** 清理过期墓碑：超过保留期的认为同步早已完成 */
+        cleanExpiredTombstones: db.prepare(`
+            DELETE FROM cloud_sync_tombstone WHERE deleted_at < @before
+        `),
+
+        /** 记一条歌单墓碑：用户删掉了整个歌单 */
+        upsertSheetTombstone: db.prepare(`
+            INSERT INTO cloud_sync_sheet_tombstone (sheet_id, deleted_at)
+            VALUES (@sheetId, @deletedAt)
+            ON CONFLICT(sheet_id) DO UPDATE SET deleted_at = @deletedAt
+        `),
+
+        /** 同 id 歌单重新建出来时清墓碑 */
+        deleteSheetTombstone: db.prepare(`
+            DELETE FROM cloud_sync_sheet_tombstone WHERE sheet_id = @sheetId
+        `),
+
+        /** 读全部歌单墓碑 */
+        getSheetTombstones: db.prepare(`
+            SELECT sheet_id AS sheetId, deleted_at AS deletedAt
+            FROM cloud_sync_sheet_tombstone
+        `),
+
+        /** 清理过期歌单墓碑 */
+        cleanExpiredSheetTombstones: db.prepare(`
+            DELETE FROM cloud_sync_sheet_tombstone WHERE deleted_at < @before
+        `),
+
         // ─── 换源写回 ────────────────────────
 
         /** 读取某条目在歌单中的排序值（不存在时为 undefined） */

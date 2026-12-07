@@ -27,6 +27,12 @@ export const DEFAULT_PORTS: Record<ICloudSync.Protocol, number> = {
 /** 连接与命令超时（毫秒）。NAS 在公网时握手偏慢，给足时间但不至于无限等 */
 export const CONNECT_TIMEOUT_MS = 15_000;
 
+/** 本地变更后的防抖时间：连续操作只上传一次 */
+export const AUTO_UPLOAD_DEBOUNCE_MS = 15_000;
+
+/** 墓碑保留期：超过这个时间的删除记录认为同步早已完成，可以清理 */
+export const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 /** 单次读写的体积上限，防止异常数据把内存打爆 */
 export const MAX_BACKUP_BYTES = 64 * 1024 * 1024;
 
@@ -40,5 +46,9 @@ export const IPC = {
     CONNECT: '@infra/cloud-sync/connect',
     DISCONNECT: '@infra/cloud-sync/disconnect',
     IS_CONNECTED: '@infra/cloud-sync/is-connected',
+    GET_STATUS: '@infra/cloud-sync/get-status',
     SYNC: '@infra/cloud-sync/sync',
+    REFRESH: '@infra/cloud-sync/refresh',
+    /** broadcast: 连接状态变化（自动连接成功 / 断开时推给界面） */
+    STATUS_CHANGED: '@infra/cloud-sync/status-changed',
 } as const;

@@ -8,7 +8,7 @@ import { compositeKey } from '@common/mediaKey';
 import type { IBackupPlaylist } from '@appTypes/infra/backup';
 
 /** 首次连接该走哪条路 */
-export type IBranch = 'upload' | 'download' | 'identical' | 'ask';
+export type IBranch = 'upload' | 'download' | 'identical' | 'pushDeletes' | 'ask';
 
 /** 一边歌单的比对输入：id + 有序的曲目标识序列 */
 export interface ISheetKeys {
@@ -19,12 +19,22 @@ export interface ISheetKeys {
 /** 内容比对结果 */
 export interface ICompareResult {
     state: ICloudSync.ContentState;
-    /** 云端有、本地没有的曲目数 */
+    /** 云端有、本地没有、且本地没删过的曲目数（真正需要下载的） */
     cloudOnly: number;
     /** 本地有、云端没有的曲目数 */
     localOnly: number;
     /** 两边曲目集合相同，只是顺序不同 */
     orderDiffers: boolean;
+    /** 本地删过、云端还留着的曲目数（要把删除推到云端） */
+    deletedLocally: number;
+    /** 上述曲目的标识，用于从云端备份里剔除 */
+    deletedKeys: string[];
+}
+
+/** 墓碑输入：只需要 platform + musicId */
+export interface ITombstoneKey {
+    platform: string;
+    musicId: string;
 }
 
 /**
@@ -38,7 +48,17 @@ export interface ICompareResult {
  * - 只有本地有新增 → localAhead（云端是本地子集，上传不会丢数据）
  * - 两边各有对方没有的 → diverged（真冲突，必须让用户选）
  */
-export function compareSheets(cloud: ISheetKeys[], local: ISheetKeys[]): ICompareResult {
+export function compareSheets(
+    cloud: ISheetKeys[],
+    local: ISheetKeys[],
+    tombstones: ITombstoneKey[] = [],
+    sheetTombstones: string[] = [],
+): ICompareResult {
+    // 整个歌单被删过：云端还留着不算「云端领先」，要推删除
+    const deadSheets = new Set(sheetTombstones);
+    // 本地墓碑：这些歌是用户主动删的，云端还留着不代表「云端领先」
+    const tombstoneKeys = new Set(tombstones.map((t) => `${t.platform}\u0000${t.musicId}`));
+    const deletedKeys: string[] = [];
     const cloudById = new Map(cloud.map((sheet) => [sheet.id, sheet.keys]));
     const localById = new Map(local.map((sheet) => [sheet.id, sheet.keys]));
 
@@ -53,10 +73,24 @@ export function compareSheets(cloud: ISheetKeys[], local: ISheetKeys[]): ICompar
         const cloudKeys = cloudById.get(id) ?? [];
         const localKeys = localById.get(id) ?? [];
 
+        // 整单被用户删掉、云端还留着：整单曲目计入待推删除，不算云端新增
+        if (deadSheets.has(id) && !localById.has(id)) {
+            deletedKeys.push(...cloudKeys);
+            continue;
+        }
+
         const cloudSet = new Set(cloudKeys);
         const localSet = new Set(localKeys);
 
-        for (const key of cloudSet) if (!localSet.has(key)) cloudOnly++;
+        for (const key of cloudSet) {
+            if (localSet.has(key)) continue;
+            if (tombstoneKeys.has(key)) {
+                // 本地删过 → 记为待推删除，不算云端新增
+                deletedKeys.push(key);
+            } else {
+                cloudOnly++;
+            }
+        }
         for (const key of localSet) if (!cloudSet.has(key)) localOnly++;
 
         // 只在一侧存在的歌单：曲目已全部计入独有，不再比顺序
@@ -87,7 +121,14 @@ export function compareSheets(cloud: ISheetKeys[], local: ISheetKeys[]): ICompar
         state = 'diverged';
     }
 
-    return { state, cloudOnly, localOnly, orderDiffers };
+    return {
+        state,
+        cloudOnly,
+        localOnly,
+        orderDiffers,
+        deletedLocally: deletedKeys.length,
+        deletedKeys,
+    };
 }
 
 /**
@@ -104,8 +145,14 @@ export function decideBranch(
     comparison?: ICompareResult | null,
 ): IBranch {
     if (remoteState === 'noDir' || remoteState === 'empty') return 'upload';
+
+    if (!comparison) return localSongs <= 0 ? 'download' : 'ask';
+
+    // 本地删过、云端还留着：先把删除推上去。
+    // 放在「本地为空 → download」之前，否则「用户删光了所有歌」会被当成「全新安装」全量拉回来
+    if (comparison.deletedLocally > 0) return 'pushDeletes';
+
     if (localSongs <= 0) return 'download';
-    if (!comparison) return 'ask';
 
     switch (comparison.state) {
         case 'identical':
@@ -117,6 +164,29 @@ export function decideBranch(
         default:
             return 'ask';
     }
+}
+
+/**
+ * 从云端歌单里剔除「本地已删」的歌。
+ * 云端还留着、本地已经删过，说明删除还没推上去，不能当成云端新增。
+ * 歌单本身保留（可能只是被清空，歌单还要在）。
+ */
+export function applyTombstones(
+    sheets: IBackupPlaylist[],
+    tombstones: ITombstoneKey[],
+    sheetTombstones: string[] = [],
+): IBackupPlaylist[] {
+    if (tombstones.length === 0 && sheetTombstones.length === 0) return sheets;
+    const dead = new Set(tombstones.map((t) => `${t.platform}\u0000${t.musicId}`));
+    const deadSheets = new Set(sheetTombstones);
+    return sheets
+        .filter((sheet) => !deadSheets.has(sheet.id)) // 整个歌单被删：直接不出现
+        .map((sheet) => ({
+            ...sheet,
+            musicList: sheet.musicList.filter(
+                (item) => !dead.has(`${item.platform}\u0000${String(item.id)}`),
+            ),
+        }));
 }
 
 /** 合并结果统计 */

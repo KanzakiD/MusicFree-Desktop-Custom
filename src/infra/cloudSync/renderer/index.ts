@@ -49,8 +49,20 @@ class CloudSyncRenderer implements ICloudSync.ICloudSyncModule {
         return mod.isConnected();
     }
 
+    public getStatus(): Promise<ICloudSync.IStatus> {
+        return mod.getStatus();
+    }
+
+    public onStatusChanged(cb: (status: ICloudSync.IStatus) => void): () => void {
+        return mod.onStatusChanged(cb);
+    }
+
     public sync(mode: ICloudSync.SyncMode): Promise<ICloudSync.ISyncResult> {
         return mod.sync(mode);
+    }
+
+    public refresh(): Promise<ICloudSync.IConnectResult> {
+        return mod.refresh();
     }
 }
 

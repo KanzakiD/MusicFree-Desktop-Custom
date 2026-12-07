@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Cloud, CloudUpload, CloudDownload, Merge, Plug, Unplug, CircleAlert } from 'lucide-react';
+import { Cloud, CloudUpload, CloudDownload, Merge, RefreshCw, Unplug, CircleAlert } from 'lucide-react';
 import Modal from '@renderer/mainWindow/components/ui/Modal';
 import { showToast } from '@renderer/mainWindow/components/ui/Toast';
 import cloudSync from '@infra/cloudSync/renderer';
@@ -21,7 +21,7 @@ export interface CloudAccountModalProps {
     close: () => void;
 }
 
-type Busy = null | 'test' | 'connect' | 'sync' | 'disconnect';
+type Busy = null | 'connect' | 'sync' | 'disconnect' | 'refresh';
 
 export default function CloudAccountModal({ close }: CloudAccountModalProps) {
     const { t } = useTranslation();
@@ -33,6 +33,10 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
     const [password, setPassword] = useState('');
     const [remoteDir, setRemoteDir] = useState('musicfree');
     const [allowSelfSigned, setAllowSelfSigned] = useState(false);
+    const [autoConnect, setAutoConnect] = useState(true);
+    const [autoSync, setAutoSync] = useState(true);
+    /** 上次启动自动连接失败的原因（静默记录，这里展示） */
+    const [autoConnectError, setAutoConnectError] = useState<string | null>(null);
 
     const [hasSavedPassword, setHasSavedPassword] = useState(false);
     const [encryptionAvailable, setEncryptionAvailable] = useState(true);
@@ -48,13 +52,29 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
     /** 差异明细，用于在弹窗里写清会丢多少首 */
     const [diff, setDiff] = useState<ICloudSync.IContentDiff | null>(null);
 
-    // 载入已保存的配置
+    /** 把主进程给的状态应用到界面 */
+    const applyStatus = useCallback((status: ICloudSync.IStatus) => {
+        setConnected(status.connected);
+        setAutoConnectError(status.autoConnectError ?? null);
+        if (status.connected && status.snapshot) {
+            setRemoteState(status.snapshot.remoteState ?? null);
+            setRemoteSummary(status.snapshot.remote ?? null);
+            setLocalSummary(status.snapshot.local ?? null);
+            setDiff(status.snapshot.diff ?? null);
+            // 上次停在「等用户选合并还是覆盖」，重开后把这组按钮还给他
+            setNeedChoice(status.snapshot.branch === 'ask');
+        }
+    }, []);
+
+    // 载入已保存的配置，并恢复「上一次是否还连着」
+    // 弹窗每次打开都是新挂载，不查主进程的话连接状态永远是 false
     useEffect(() => {
         let mounted = true;
         (async () => {
-            const [config, credential] = await Promise.all([
+            const [config, credential, status] = await Promise.all([
                 cloudSync.getConfig(),
                 cloudSync.getCredentialState(),
+                cloudSync.getStatus(),
             ]);
             if (!mounted) return;
             setProtocol(config.protocol);
@@ -63,11 +83,52 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
             setUsername(config.username);
             setRemoteDir(config.remoteDir);
             setAllowSelfSigned(config.allowSelfSigned);
+            setAutoConnect(config.autoConnect !== false);
+            setAutoSync(config.autoSync !== false);
             setHasSavedPassword(credential.hasPassword);
             setEncryptionAvailable(credential.encryptionAvailable);
+
+            // 恢复「上一次是否还连着」；自动连接在后台跑完也会走 applyStatus
+            applyStatus(status);
+
+            // 打开时还没连上、但配置齐全 → 主动连一次。
+            // 用户点开弹窗就是要用，不该让他等着猜自动连接有没有跑完。
+            if (!status.connected && config.host && (credential.hasPassword || password)) {
+                setBusy('connect');
+                try {
+                    const result = await cloudSync.connect();
+                    if (result.success) {
+                        setConnected(true);
+                        setRemoteState(result.remoteState ?? null);
+                        setRemoteSummary(result.remote ?? null);
+                        setLocalSummary(result.local ?? null);
+                        setDiff(result.diff ?? null);
+                        if (result.branch === 'upload') await runSync('upload');
+                        else if (result.branch === 'download') await runSync('download');
+                        else if (result.branch === 'pushDeletes') await runSync('pushDeletes');
+                        else if (result.branch === 'ask') setNeedChoice(true);
+                    } else {
+                        setConnectError(result.error ?? null);
+                        setAutoConnectError(result.error ?? null);
+                    }
+                } finally {
+                    setBusy(null);
+                }
+            } else if (status.connected) {
+                // 已连接：后台再探一次，避免界面上挂着过期的「云端 X 首」。
+                // 网络断了 refresh 会断开并广播，界面自动变成未连接 + 原因。
+                void cloudSync.refresh();
+            }
         })();
+
+        // 自动连接在后台跑完时实时更新，不用重开弹窗
+        const off = cloudSync.onStatusChanged((next) => {
+            if (mounted) applyStatus(next);
+        });
+
         return () => {
             mounted = false;
+            off();
         };
     }, []);
 
@@ -88,50 +149,35 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
             username: username.trim(),
             remoteDir: remoteDir.trim() || 'musicfree',
             allowSelfSigned,
+            autoConnect,
+            autoSync,
         }),
-        [protocol, host, port, username, remoteDir, allowSelfSigned],
+        [protocol, host, port, username, remoteDir, allowSelfSigned, autoConnect, autoSync],
     );
 
     /** 保存 + 视情况测试 */
-    const handleSave = useCallback(async () => {
-        if (!currentConfig.host) {
-            showToast(t('cloud_sync.host_required'), { type: 'error' });
-            return;
-        }
-        if (!password && !hasSavedPassword) {
-            showToast(t('cloud_sync.password_required'), { type: 'error' });
-            return;
-        }
-        const state = await cloudSync.saveConfig(currentConfig, password || null);
-        setHasSavedPassword(state.hasPassword);
-        setPassword('');
-        showToast(t('cloud_sync.saved'), { type: 'success' });
-    }, [currentConfig, password, hasSavedPassword, t]);
-
-    const handleTest = useCallback(async () => {
-        if (!currentConfig.host) {
-            showToast(t('cloud_sync.host_required'), { type: 'error' });
-            return;
-        }
-        setBusy('test');
-        setConnectError(null);
+    /** 已连接时重新探测：网络断了会立刻断开并说明原因，不留过期信息 */
+    const handleRefresh = useCallback(async () => {
+        setBusy('refresh');
         try {
-            // 先落盘，保证「测试通过后直接连接」用的是同一份配置
-            await cloudSync.saveConfig(currentConfig, password || null);
-            const result = await cloudSync.testConnection(currentConfig, password || null);
-            if (result.success) {
-                showToast(t('cloud_sync.test_success'), { type: 'success' });
-                setRemoteState(result.remoteState ?? null);
-                setRemoteSummary(result.remote ?? null);
-                setLocalSummary(result.local ?? null);
-            } else {
-                setConnectError(result.error ?? t('cloud_sync.connect_failed'));
+            const result = await cloudSync.refresh();
+            if (!result.success) {
+                setConnected(false);
+                setConnectError(result.error ?? null);
                 showToast(result.error ?? t('cloud_sync.connect_failed'), { type: 'error' });
+                return;
             }
+            setConnected(true);
+            setRemoteState(result.remoteState ?? null);
+            setRemoteSummary(result.remote ?? null);
+            setLocalSummary(result.local ?? null);
+            setDiff(result.diff ?? null);
+            setNeedChoice(result.branch === 'ask');
+            showToast(t('cloud_sync.refreshed'), { type: 'success' });
         } finally {
             setBusy(null);
         }
-    }, [currentConfig, password, t]);
+    }, [t]);
 
     const handleConnect = useCallback(async () => {
         setBusy('connect');
@@ -159,6 +205,9 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                 await runSync('download');
             } else if (result.branch === 'identical') {
                 showToast(t('cloud_sync.content_identical'), { type: 'success' });
+            } else if (result.branch === 'pushDeletes') {
+                // 本地删过、云端还留着：先把删除推上去，别把删掉的歌补回来
+                await runSync('pushDeletes');
             } else {
                 setNeedChoice(true);
             }
@@ -182,11 +231,14 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                         ? 'cloud_sync.sync_upload_done'
                         : mode === 'download'
                           ? 'cloud_sync.sync_download_done'
-                          : 'cloud_sync.sync_merge_done';
+                          : mode === 'pushDeletes'
+                            ? 'cloud_sync.sync_delete_done'
+                            : 'cloud_sync.sync_merge_done';
                 showToast(
                     t(key, {
                         sheets: result.sheetsCount ?? 0,
                         songs: result.songsCount ?? 0,
+                        count: result.deletedCount ?? 0,
                     }),
                     { type: 'success' },
                 );
@@ -302,6 +354,22 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                         />
                         {t('cloud_sync.allow_self_signed')}
                     </label>
+                    <label className="cloud-account__checkbox">
+                        <input
+                            type="checkbox"
+                            checked={autoConnect}
+                            onChange={(e) => setAutoConnect(e.target.checked)}
+                        />
+                        {t('cloud_sync.auto_connect')}
+                    </label>
+                    <label className="cloud-account__checkbox">
+                        <input
+                            type="checkbox"
+                            checked={autoSync}
+                            onChange={(e) => setAutoSync(e.target.checked)}
+                        />
+                        {t('cloud_sync.auto_sync')}
+                    </label>
                 </div>
 
                 {!encryptionAvailable && (
@@ -317,6 +385,17 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                         <CircleAlert size={14} />
                         <span>{connectError}</span>
                     </div>
+                )}
+
+                {!connected && autoConnectError && (
+                    <div className="cloud-account__warn">
+                        <CircleAlert size={14} />
+                        {t('cloud_sync.auto_connect_failed', { reason: autoConnectError })}
+                    </div>
+                )}
+
+                {busy === 'connect' && (
+                    <div className="cloud-account__status">{t('cloud_sync.connecting')}</div>
                 )}
 
                 {connected && (
@@ -338,6 +417,9 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                                 songs: localSummary?.songsCount ?? 0,
                             })}
                         </div>
+                        {autoSync && (
+                            <div className="cloud-account__hint">{t('cloud_sync.auto_sync_hint')}</div>
+                        )}
                     </div>
                 )}
 
@@ -386,23 +468,6 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
 
                 {/* 操作 */}
                 <div className="cloud-account__actions">
-                    <button
-                        type="button"
-                        className="cloud-account__btn"
-                        onClick={handleSave}
-                        disabled={!!busy}
-                    >
-                        {t('cloud_sync.save')}
-                    </button>
-                    <button
-                        type="button"
-                        className="cloud-account__btn"
-                        onClick={handleTest}
-                        disabled={!!busy}
-                    >
-                        <Plug size={14} />
-                        {busy === 'test' ? t('cloud_sync.testing') : t('cloud_sync.test')}
-                    </button>
                     {connected ? (
                         <>
                             <button
@@ -422,6 +487,15 @@ export default function CloudAccountModal({ close }: CloudAccountModalProps) {
                             >
                                 <CloudDownload size={14} />
                                 {t('cloud_sync.download')}
+                            </button>
+                            <button
+                                type="button"
+                                className="cloud-account__btn"
+                                onClick={handleRefresh}
+                                disabled={!!busy}
+                            >
+                                <RefreshCw size={14} />
+                                {busy === 'refresh' ? t('cloud_sync.refreshing') : t('cloud_sync.refresh')}
                             </button>
                             <button
                                 type="button"

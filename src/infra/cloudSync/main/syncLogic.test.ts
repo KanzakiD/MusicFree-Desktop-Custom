@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareSheets, decideBranch, mergePlaylists } from './syncLogic';
+import { applyTombstones, compareSheets, decideBranch, mergePlaylists } from './syncLogic';
 import type { IBackupPlaylist } from '@appTypes/infra/backup';
 
 const song = (platform: string, id: string, extra: Partial<IMusic.IMusicItem> = {}) =>
@@ -161,5 +161,100 @@ describe('compareSheets 内容比对', () => {
         const r = compareSheets([], []);
         assert.equal(r.state, 'identical');
         assert.equal(decideBranch('hasBackup', 0, r), 'download'); // 本地空仍走下载
+    });
+});
+
+describe('删除墓碑（用户主动删歌不被补齐）', () => {
+    const K = (platform: string, id: string) => `${platform}\u0000${id}`;
+    const s = (id: string, keys: string[]) => ({ id, keys });
+    const tomb = (platform: string, id: string) => ({ platform, musicId: id });
+
+    it('云端有、本地删过 → 不算云端领先，走推删除', () => {
+        const cloud = [s('favorite', [K('A', '1'), K('A', '2')])];
+        const local = [s('favorite', [K('A', '1')])];
+        const r = compareSheets(cloud, local, [tomb('A', '2')]);
+
+        assert.equal(r.cloudOnly, 0); // 关键：不是 1
+        assert.equal(r.deletedLocally, 1);
+        assert.equal(r.state, 'identical');
+        assert.equal(decideBranch('hasBackup', 1, r), 'pushDeletes');
+    });
+
+    it('同一首歌重新加回（墓碑已清）→ 仍判云端领先，正常下载', () => {
+        const cloud = [s('favorite', [K('A', '1'), K('A', '2')])];
+        const local = [s('favorite', [K('A', '1')])];
+        const r = compareSheets(cloud, local, []);
+
+        assert.equal(r.cloudOnly, 1);
+        assert.equal(r.deletedLocally, 0);
+        assert.equal(decideBranch('hasBackup', 1, r), 'download');
+    });
+
+    it('本地删光了所有歌 → 仍然推删除，不能当新装全量拉回', () => {
+        const cloud = [s('favorite', [K('A', '1'), K('A', '2')])];
+        const local: Array<{ id: string; keys: string[] }> = [];
+        const r = compareSheets(cloud, local, [tomb('A', '1'), tomb('A', '2')]);
+
+        assert.equal(r.cloudOnly, 0);
+        assert.equal(r.deletedLocally, 2);
+        // localSongs=0 也不能走 download
+        assert.equal(decideBranch('hasBackup', 0, r), 'pushDeletes');
+    });
+
+    it('本地删一首、云端另有一首新增 → 先推删除（墓碑优先）', () => {
+        const cloud = [s('favorite', [K('A', '1'), K('A', '2'), K('A', '3')])];
+        const local = [s('favorite', [K('A', '1')])];
+        const r = compareSheets(cloud, local, [tomb('A', '2')]);
+
+        assert.equal(r.cloudOnly, 1); // A3 才是真新增
+        assert.equal(r.deletedLocally, 1); // A2 是删除
+        assert.equal(decideBranch('hasBackup', 1, r), 'pushDeletes');
+    });
+
+    it('applyTombstones 从云端剔除已删歌曲，歌单本身保留', () => {
+        const cloud = [
+            { id: 'favorite', title: '我喜欢', musicList: [{ platform: 'A', id: '1' }] },
+        ];
+        const out = applyTombstones(cloud as any, [tomb('A', '1')]);
+        assert.equal(out[0].musicList.length, 0);
+        assert.equal(out[0].id, 'favorite'); // 歌单还在
+    });
+
+    it('没有墓碑时 applyTombstones 原样返回', () => {
+        const cloud = [s('favorite', [K('A', '1')])] as any;
+        assert.equal(applyTombstones(cloud, []), cloud);
+    });
+});
+
+describe('歌单墓碑（整单删除跨端生效）', () => {
+    const K = (platform: string, id: string) => `${platform}\u0000${id}`;
+    const s = (id: string, keys: string[]) => ({ id, keys });
+
+    it('整单被删、云端还留着 → 该单曲目全部计入待推删除', () => {
+        const cloud = [s('favorite', [K('A', '1')]), s('mine', [K('B', '2')])];
+        const local = [s('favorite', [K('A', '1')])];
+        const r = compareSheets(cloud, local, [], ['mine']);
+
+        assert.equal(r.cloudOnly, 0); // 不是 1
+        assert.equal(r.deletedLocally, 1);
+        assert.equal(decideBranch('hasBackup', 1, r), 'pushDeletes');
+    });
+
+    it('applyTombstones 会把整单从云端数据里移除', () => {
+        const cloud = [
+            { id: 'favorite', title: '我喜欢', musicList: [{ platform: 'A', id: '1' }] },
+            { id: 'mine', title: '我的', musicList: [{ platform: 'B', id: '2' }] },
+        ] as any;
+        const out = applyTombstones(cloud, [], ['mine']);
+        assert.equal(out.length, 1);
+        assert.equal(out[0].id, 'favorite');
+    });
+
+    it('整单墓碑不会误伤其他歌单', () => {
+        const cloud = [s('favorite', [K('A', '1')])];
+        const local = [s('favorite', [K('A', '1')])];
+        const r = compareSheets(cloud, local, [], ['mine']);
+        assert.equal(r.state, 'identical');
+        assert.equal(r.deletedLocally, 0);
     });
 });

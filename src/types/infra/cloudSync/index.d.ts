@@ -19,6 +19,10 @@ declare namespace ICloudSync {
         remoteDir: string;
         /** 是否接受自签名 / 域名不匹配的证书（FTPS、SFTP 用） */
         allowSelfSigned: boolean;
+        /** 启动时自动连接 */
+        autoConnect: boolean;
+        /** 自动同步（防抖上传 + 定时拉取） */
+        autoSync: boolean;
     }
 
     /** 远端目录的三种状态 */
@@ -68,7 +72,7 @@ declare namespace ICloudSync {
         remote?: IRemoteSummary;
         local?: ILocalSummary;
         /** 主进程给出的首次连接分支（判定的唯一来源） */
-        branch?: 'upload' | 'download' | 'identical' | 'ask';
+        branch?: 'upload' | 'download' | 'identical' | 'pushDeletes' | 'ask';
         /** 两边内容比对结论 */
         contentState?: ContentState;
         /** 差异明细，用于在弹窗里写清「会丢多少首」 */
@@ -76,7 +80,7 @@ declare namespace ICloudSync {
     }
 
     /** 同步方式 */
-    export type SyncMode = 'upload' | 'download' | 'merge';
+    export type SyncMode = 'upload' | 'download' | 'merge' | 'pushDeletes';
 
     /** 一次同步的结果 */
     export interface ISyncResult {
@@ -88,6 +92,17 @@ declare namespace ICloudSync {
         /** 合并时：云端带来多少首、本地独有多少首 */
         addedFromCloud?: number;
         addedFromLocal?: number;
+        /** 推删除时：向云端同步了多少条删除 */
+        deletedCount?: number;
+    }
+
+    /** 弹窗重开时用来恢复界面：连接是否还在 + 上次探测结果 */
+    export interface IStatus {
+        connected: boolean;
+        /** 连接时探测到的远端 / 本地状态；未连接时为 null */
+        snapshot?: Omit<IConnectResult, 'success'> | null;
+        /** 上次启动时自动连接失败的原因（失败才非空，用于弹窗里提示，不弹 toast） */
+        autoConnectError?: string | null;
     }
 
     /** 已保存的凭据状态 */
@@ -115,7 +130,16 @@ declare namespace ICloudSync {
         disconnect(): Promise<void>;
         /** 查询当前是否已连接 */
         isConnected(): Promise<boolean>;
+        /** 查询连接状态与上次探测结果（弹窗重开时恢复界面用） */
+        getStatus(): Promise<IStatus>;
+        /** 订阅连接状态变化（自动连接成功 / 断开），返回取消订阅函数 */
+        onStatusChanged(cb: (status: IStatus) => void): () => void;
         /** 执行一次同步 */
         sync(mode: SyncMode): Promise<ISyncResult>;
+        /**
+         * 重新探测远端状态与内容差异（已连接时用）。
+         * 连接已失效会返回失败并断开，避免界面上留着过期的「云端 X 首」。
+         */
+        refresh(): Promise<IConnectResult>;
     }
 }

@@ -739,6 +739,14 @@
         "content_identical": "两边内容一致，无需同步",
         "order_differs": "注意：两边歌曲相同，只是排序不同。",
         "choice_merge_desc": "合并：两边取并集，云端曲目排前、本地独有排后；结果同时写入本地和云端。",
-        "choice_replace_desc": "覆盖：本地独有的 {{count}} 首会丢失，云端保持不变。"
+        "choice_replace_desc": "覆盖：本地独有的 {{count}} 首会丢失，云端保持不变。",
+        "sync_delete_done": "已把 {{count}} 条删除同步到云端",
+        "auto_connect": "启动时自动连接",
+        "auto_connect_failed": "连接不可用：{{reason}}",
+        "refresh": "刷新",
+        "refreshing": "刷新中…",
+        "refreshed": "状态已刷新",
+        "auto_sync": "自动同步",
+        "auto_sync_hint": "改动后 15 秒自动上传；每 30 分钟检查云端是否有新歌。两边都有改动时会先问你。"
     }
 }
