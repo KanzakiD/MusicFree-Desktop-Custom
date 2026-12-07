@@ -255,6 +255,52 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 
 ---
 
+## C13. 云账号（FTP / FTPS / SFTP 歌单同步）
+
+**入口**：侧栏底部工具区的云朵按钮 → `CloudAccountModal`（`registry.ts` 已注册）。
+
+**新增模块** `src/infra/cloudSync/`：
+
+| 文件 | 作用 |
+|---|---|
+| `common/constant.ts` | IPC 通道、远端 `musicfree` 目录与 `backup.json`、密码文件名、默认端口 |
+| `main/cloudStorage.ts` | 统一接口 `list / read / write / mkdir / stat / delete`，上层不感知协议 |
+| `main/ftpStorage.ts` | FTP / FTPS（`basic-ftp`，显式 TLS；自签名由开关放行） |
+| `main/sftpStorage.ts` | SFTP（`ssh2-sftp-client`） |
+| `main/syncLogic.ts` | 纯函数：三种分支判定 + 合并去重（单测覆盖） |
+| `main/index.ts` | 配置与密码存储、连接管理、同步编排、IPC |
+| `preload/index.ts` / `renderer/index.ts` | 桥接（`@infra/cloud-sync`） |
+
+**类型**：`src/types/infra/cloudSync/index.d.ts`（`ICloudSync.*`）；
+配置键：`cloud.protocol / host / port / username / remoteDir / allowSelfSigned`。
+
+**关键设计**
+
+- 序列化复用 backup 的 v1 信封（`version / createdAt / origin / musicSheets`），
+  通过 `backupProvider` 取数，**R2 代码零改动**
+- 密码走 `safeStorage`（DPAPI）写入 `userData/cloud-sync.secret`，不进 `config.json`
+- 三种分支由主进程 `decideBranch()` 统一判定，界面只负责执行或弹选择
+- 合并：云端曲目在前，本地独有追加在后；`platform + id` 去重；重复项取字段更全的元数据
+
+**改了一处既有代码（默认行为不变）**：
+`playlist/main/index.ts` 的 `importPlaylists` 增加可选参数 `options.preserveIds`。
+云同步必须保留远端歌单 id，否则每次合并都生成新 id，下一轮会把同一歌单当新歌单重复创建。
+默认 `false`，R2 与本地备份恢复行为完全不变。
+
+**依赖**：`basic-ftp`、`ssh2-sftp-client`（`ssh2` 的 `cpu-features` 未安装，走纯 JS 回退）。
+
+**已知坑（写进代码注释）**：
+- FTP 被动模式下 NAS 在 NAT 后需服务端「PASV 报告外部 IP」+ 路由器放行被动端口段，
+  否则能登录却列不出目录
+- FTPS 证书域名必须与连接地址一致，用 IP 连会报证书不匹配
+- SFTP 需 NAS 开启 SSH；部分机型只允许密钥 / keyboard-interactive
+
+**本期范围**：手动同步 + 三种分支 + 冲突选择。断线补同步、删除墓碑、自动轮询下一阶段做。
+
+**验证**：`tsc` / `eslint` 通过；`npm test` **234/234**（新增 10 条：4 条分支 + 6 条合并）。
+
+---
+
 ## 调试钩子（只在 `http://` 下暴露，打包产物不暴露）
 
 | 钩子 | 位置 |

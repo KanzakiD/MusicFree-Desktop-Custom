@@ -57,6 +57,13 @@ const defaultAppConfig: IAppConfig = {
     'backup.r2.accessKeyId': '',
     'backup.r2.keepVersions': 10,
     'backup.r2.limitGB': 8,
+    // 云账号（FTP / FTPS / SFTP 歌单同步）：端口随协议切换，密码单独加密落盘
+    'cloud.protocol': 'ftp',
+    'cloud.host': '',
+    'cloud.port': 21,
+    'cloud.username': '',
+    'cloud.remoteDir': 'musicfree',
+    'cloud.allowSelfSigned': false,
     'normal.language': 'zh-CN',
     'normal.launchAtLogin': false,
     'normal.reduceEffects': false,

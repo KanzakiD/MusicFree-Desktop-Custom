@@ -28,6 +28,7 @@ import LegacyMigrationModal from './LegacyMigrationModal';
 import EditMusicMetaModal from './EditMusicMetaModal';
 import MusicInfoModal from './MusicInfoModal';
 import ChangeSourceModal from './ChangeSourceModal';
+import CloudAccountModal from './CloudAccountModal';
 
 export const modalRegistry = {
     ExampleModal,
@@ -51,4 +52,5 @@ export const modalRegistry = {
     EditMusicMetaModal,
     MusicInfoModal,
     ChangeSourceModal,
+    CloudAccountModal,
 } as const;

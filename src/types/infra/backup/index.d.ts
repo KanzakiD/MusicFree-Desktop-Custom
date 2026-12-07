@@ -95,5 +95,7 @@ export interface IBackupProvider {
         playlists: IBackupPlaylist[],
         mode: RestoreMode,
         onProgress?: (current: number, total: number, playlistTitle: string) => void,
+        /** 云同步用：保留备份里的歌单 id（默认 false，恢复仍生成新 id） */
+        options?: { preserveIds?: boolean },
     ): { sheetsCount: number; songsCount: number };
 }

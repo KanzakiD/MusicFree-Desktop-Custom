@@ -176,11 +176,14 @@ class PlaylistManager {
              * @param playlists - 待导入的歌单数组
              * @param mode - 'append' | 'overwrite'
              * @param onProgress - 进度回调（按歌单粒度）
+             * @param options.preserveIds - 保留备份里的歌单 id（云同步用；默认 false，
+             *   备份恢复仍按原行为生成新 id，避免影响 R2 与本地备份的既有逻辑）
              */
             importPlaylists: (
                 playlists: IBackupPlaylist[],
                 mode: RestoreMode,
                 onProgress?: (current: number, total: number, playlistTitle: string) => void,
+                options?: { preserveIds?: boolean },
             ): { sheetsCount: number; songsCount: number } => {
                 const db = this.db.getDatabase();
                 let totalSongs = 0;
@@ -211,6 +214,27 @@ class PlaylistManager {
 
                         if (playlist.id === DEFAULT_FAVORITE_PLAYLIST_ID) {
                             targetPlaylistId = DEFAULT_FAVORITE_PLAYLIST_ID;
+                        } else if (
+                            options?.preserveIds &&
+                            playlist.id &&
+                            !(this.queries.getAllPlaylists.all() as ILocalPlaylistMeta[]).some(
+                                (existing) => existing.id === playlist.id,
+                            )
+                        ) {
+                            // 云同步：沿用远端歌单 id，否则每次合并都会生成新 id，
+                            // 下一轮比对就会把同一个歌单当成「云端有、本地没有」而重复创建
+                            targetPlaylistId = playlist.id;
+                            this.queries.insertPlaylist.run({
+                                id: targetPlaylistId,
+                                title: playlist.title,
+                                artwork: null,
+                                description: null,
+                                type: 'user',
+                                folderPath: null,
+                                sortOrder: 0,
+                                createdAt: Date.now(),
+                                updatedAt: Date.now(),
+                            });
                         } else {
                             targetPlaylistId = nanoid();
                             this.queries.insertPlaylist.run({

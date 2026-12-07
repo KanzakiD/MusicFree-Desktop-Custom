@@ -15,4 +15,5 @@ import '@infra/mediaMeta/preload';
 import '@infra/downloadManager/preload';
 import '@infra/localMusic/preload';
 import '@infra/backup/preload';
+import '@infra/cloudSync/preload';
 import '@infra/neteaseDaily/preload';

@@ -113,6 +113,20 @@ interface _IAppConfig {
     'backup.r2.keepVersions': number;
     /** 云端占用上限（GB），超过就拒绝上传 */
     'backup.r2.limitGB': number;
+
+    // ─── 云账号（FTP / FTPS / SFTP 歌单同步） ───
+    /** 协议：FTP / FTPS 走 21，SFTP 走 22（端口可在界面改） */
+    'cloud.protocol': 'ftp' | 'ftps' | 'sftp';
+    /** 服务器地址（域名或 IP） */
+    'cloud.host': string;
+    /** 端口 */
+    'cloud.port': number;
+    /** 账号 */
+    'cloud.username': string;
+    /** 远端根目录名，默认 musicfree */
+    'cloud.remoteDir': string;
+    /** 接受自签名 / 域名不匹配的证书（仅 FTPS 生效） */
+    'cloud.allowSelfSigned': boolean;
     /** 用户名 */
     'backup.webdav.username': string;
     /** 密码 */

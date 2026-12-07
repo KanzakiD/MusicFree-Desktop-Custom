@@ -19,6 +19,7 @@ import mediaMeta from '@infra/mediaMeta/main';
 import downloadManager from '@infra/downloadManager/main';
 import localMusic from '@infra/localMusic/main';
 import backup from '@infra/backup/main';
+import cloudSync from '@infra/cloudSync/main';
 import neteaseDaily from '@infra/neteaseDaily/main';
 import appTray from '@main/core/appTray';
 import appThumbar from '@main/core/appThumbar';
@@ -149,6 +150,11 @@ async function bootstrapInfra(windowManager: IWindowManager) {
         appConfig,
         backupProvider: playlistManager.getBackupProvider(),
     });
+    cloudSync.setup({
+        windowManager,
+        appConfig,
+        backupProvider: playlistManager.getBackupProvider(),
+    });
     neteaseDaily.setup();
 
     // 注册内建插件
@@ -223,6 +229,7 @@ app.on('will-quit', async (event) => {
 
     appTray.dispose();
     playlistManager.dispose();
+    cloudSync.dispose();
     const downloadsSettled = downloadManager.dispose();
     requestForwarder.dispose();
     shortCut.dispose();

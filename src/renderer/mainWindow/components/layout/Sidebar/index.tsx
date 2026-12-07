@@ -17,6 +17,7 @@ import {
     Settings,
     FlaskConical,
     PictureInPicture2,
+    Cloud,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router';
@@ -170,6 +171,15 @@ export default function Sidebar() {
 
             {/* ── 底部工具栏 ── */}
             <div className="l-sidebar__footer">
+                <button
+                    className="l-sidebar__tool-btn"
+                    type="button"
+                    title={t('cloud_sync.title')}
+                    onClick={() => showModal('CloudAccountModal')}
+                >
+                    <Cloud size={16} />
+                </button>
+
                 {FOOTER_TOOLS.map((tool) => (
                     <button
                         key={tool.key}
