@@ -12,7 +12,7 @@
 > - 上游原始说明（本仓库保留副本）：[README.upstream.md](./README.upstream.md)
 > - 本仓库所有改动明细：[CUSTOM_CHANGES.md](./CUSTOM_CHANGES.md)
 > - **跨端同步交接文档（给移动端）**：[docs/cross-platform-sync.md](./docs/cross-platform-sync.md)
-> - **下载（Windows x64）**：[Releases](https://github.com/KanzakiD/musicfree-desktop-custom/releases)
+> - **下载（Windows x64）**：[Releases](https://github.com/KanzakiD/MusicFree-Desktop-Custom/releases)
 >   —— 解压即用，**不要删掉 `portable/` 目录**，歌单存在里面
 
 凡是这份代码里出现的问题，请**不要**提到上游仓库的 issue 里——它们来自我自己的改动，与原作者无关。

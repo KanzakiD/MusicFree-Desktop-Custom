@@ -440,9 +440,9 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
    **绝不能把本地 `portable/userData` 打进去**（歌单、cookie、登录态）
 3. 压缩：`Compress-Archive -Path out/MusicFree-win32-x64 -DestinationPath <zip> -CompressionLevel Optimal`
    （391 MB → 164 MB，约 18 秒；PowerShell 的 `Add-Type` 被安全策略禁用，不要用它）
-4. 建 Release：`POST /repos/KanzakiD/musicfree-desktop-custom/releases`
+4. 建 Release：`POST /repos/KanzakiD/MusicFree-Desktop-Custom/releases`
    （`tag_name` = `v1.0.0-custom.N`、`target_commitish` = `main`）
-5. 上传附件：`POST https://uploads.github.com/repos/KanzakiD/musicfree-desktop-custom/releases/{id}/assets?name=<文件名>`
+5. 上传附件：`POST https://uploads.github.com/repos/KanzakiD/MusicFree-Desktop-Custom/releases/{id}/assets?name=<文件名>`
 6. 校验：`GET /releases/tags/<tag>` 看 `assets[].size` 与本地字节数一致、`state` = `uploaded`
 
 Release 说明里必须写清：本版新增了什么、怎么开、有什么限制。
