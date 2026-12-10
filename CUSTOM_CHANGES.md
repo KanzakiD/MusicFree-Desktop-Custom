@@ -111,7 +111,7 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
    元数据时长 `> TRIAL_DURATION_MAX`」→ 走 `handlePlayError` 自动换源。
    真实短歌两个值都小，不会误判。
 
-## C2 修复：换源卡住 / 暂停 / 时长变 `--:--`（2026-12-10）
+## C2 修复：换源卡住 / 暂停 / 时长变 `--:--`（2026-12-10，custom.13.1）
 
 **现象**：听每日推荐时，VIP 歌自动换源卡住、直接暂停、时长显示 `--:--`；
 手动切一下歌就恢复。
@@ -454,9 +454,18 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
   env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy ./MusicFree.exe
   ```
 
-## 发版规则（每次新增改动都要发）
+## 发版规则（每次改动都要发）
 
-版本号 `v1.0.0-custom.N`，N 递增；tag 打在 main 的 HEAD 上。
+**版本号规则（2026-12-10 定）**
+
+| 改动性质 | 版本号 | 例子 |
+|---|---|---|
+| 新功能 / 大型更新 | 开新主版本 | `14` → `v1.0.0-custom.14` |
+| 修 bug | 当前主版本下加小数 | `13.1`、`13.2` → `v1.0.0-custom.13.1` |
+
+发版脚本直接传这个号：`bash release-musicfree.sh 13.1`（字符串拼接，无需改脚本）。
+
+**流程**：tag 打在 main 的 HEAD 上。
 
 1. `npm run package`（打包前先把 `.webpack` 和旧 `out/MusicFree-win32-x64` 改名移走，
    否则 prePackage 的 `rm -rf` 会被本机 safe-delete 守卫拦下）
