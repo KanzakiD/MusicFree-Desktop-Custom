@@ -197,6 +197,41 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
 | 挂载 | `src/main/index.ts` 加 `neteaseDaily.setup()`、`src/preload/main.ts` 加 import |
 | 缓存 | `userData/netease-daily.json`（cookie、昵称、当天推荐、历史归档） |
 
+## C7 改进：网易云插件识别改成通用打分（2026-12-10，custom.13.2）
+
+**问题**：每日推荐拉回来后，每首歌要标一个 `platform`，播放时靠它找插件解析音源。
+原实现只硬匹配两个名字：
+
+```ts
+for (const candidate of ['Z·网易云', 'netease']) { ... }
+```
+
+社区插件的命名五花八门，只认这两个会漏。
+
+**调研到的真实命名**（从三个插件源抓的）：
+
+| 来源 | platform 值 |
+|---|---|
+| 本机已装 | `Z·网易云`、`netease` |
+| lukaizj/musicfree-plugins | `网易云音乐` |
+| qwerwhr/musicfree-plugins | `网易云`、`网易云音乐`、`网易云电台` |
+| imwzh.com | 无单独网易云插件（只有聚合源） |
+
+`元力WY`、`云云音乐` 是混淆插件，platform 运行时才算出来——但
+`.plugin-cache.json` 存的是真实值，读缓存即可覆盖。
+
+**改法**（`neteaseDaily/common/platformPicker.ts`，纯函数）：
+
+- `scoreNeteasePlugin` 打分：`Z·网易云`=100 > `netease`=96 > `网易云音乐`=92 > `网易云`=90
+  > platform 含网易云音乐=85 > 含网易云=80 > 含 `netease`/`cloudmusic`/`163`=75
+  > name 含网易云音乐=65 > 含网易云=60 > 含 netease=55
+- **排除** `电台|radio|歌词|lyric|MV|视频`——这些插件播不了单曲
+- `pickNeteasePlatform(plugins, fallback)` 取最高分，全认不出才兜底 `netease`
+- `listNeteasePlatforms` 返回有序候选，留给「首选播不了换下一个」
+
+**注意**：判断依据是 `.plugin-cache.json` 里的 platform/name，
+不需要实际请求插件——混淆插件的值也已经落盘了。
+
 ## C8. 历史推荐（本地归档 + 网易云近 5 次）
 
 - `neteaseDaily/main.ts`：`history` 归档数组、`getHistoryDates`、`getHistoryDetail`、`archive()`、`HISTORY_KEEP_DAYS = 5`（只保留近 5 天；`loadCache` 里会裁掉超出上限的老数据）

@@ -21,6 +21,7 @@ import {
     type IHistoryDatesResult,
     type IHistoryDetailResult,
 } from './common/constant';
+import { pickNeteasePlatform, type IInstalledPlugin } from './common/platformPicker';
 
 const UA =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
@@ -470,22 +471,26 @@ class NeteaseDaily {
      * 每日推荐的歌曲要落到一个已安装的网易云插件上才能播放。
      * 优先官方 netease 插件，其次用户自装的 Z·网易云。
      */
+    /**
+     * 挑一个能播网易云单曲的插件。
+     *
+     * 以前只硬匹配 `Z·网易云` / `netease` 两个名字，但社区插件的 platform
+     * 五花八门（`网易云音乐`、`网易云`……），还有混淆过的插件。
+     * 现在按可靠度打分：用户指定的两个优先，其次名字里带网易云特征的，
+     * 并排除「网易云电台」这类播不了单曲的插件。
+     */
     private async resolvePlatform(): Promise<string> {
         try {
             const raw = await fsp.readFile(
                 path.resolve(app.getPath('userData'), '.plugin-cache.json'),
                 'utf-8',
             );
-            const platforms = new Set<string>(
-                (JSON.parse(raw)?.plugins ?? []).map((p: any) => p.platform),
-            );
-            for (const candidate of ['Z·网易云', 'netease']) {
-                if (platforms.has(candidate)) return candidate;
-            }
+            const plugins = (JSON.parse(raw)?.plugins ?? []) as IInstalledPlugin[];
+            return pickNeteasePlatform(plugins);
         } catch {
             // 读不到插件缓存就用默认平台名
+            return 'netease';
         }
-        return 'netease';
     }
 
     private toMusicItem(song: INeteaseRawSong, platform: string): IMusic.IMusicItem {
