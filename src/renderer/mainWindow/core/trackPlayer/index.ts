@@ -161,6 +161,12 @@ class TrackPlayer {
     /** 正在换源：同一时刻只允许一个换源流程 */
     private autoChanging = false;
     /**
+     * 冷却期内的延迟重试计时器。
+     * 冷却期直接 return false 会被上层当成「播放失败」，连续 3 次就把播放器按暂停，
+     * 表现为「换源卡住、直接暂停、时长变 --:--」。
+     */
+    private autoChangeRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    /**
      * 当前曲目的完整数据（插件返回的原始对象）。
      * 队列里存的是 slim（只有 7 个展示字段），VIP 的 fee / privilege 会被丢掉，
      * 试听检测与换源搜索都依赖完整数据，所以这里单独留一份。
@@ -613,7 +619,8 @@ class TrackPlayer {
 
         store.set(playerStateAtom, PlayerState.Buffering);
         this.audioController.prepareTrack();
-        this.resetProgress();
+        // 歌曲本身没变，只是换了源：保留时长，别让界面显示 --:--
+        this.resetProgress(true);
         this.audioController.setTrackSource(result, replacement);
         try {
             this.audioController.seekTo(currentTime);
@@ -874,8 +881,14 @@ class TrackPlayer {
 
         // 同一首歌限次 + 冷却，失败后按间隔重试（插件可能还在加载）
         const now = Date.now();
-        if (now - (this.autoChangeLastAt.get(key) ?? 0) < this.AUTO_CHANGE_COOLDOWN) {
-            return false;
+        const lastAt = this.autoChangeLastAt.get(key) ?? 0;
+        if (now - lastAt < this.AUTO_CHANGE_COOLDOWN) {
+            // 还在冷却：这不是「播放失败」，只是还没到重试窗口。
+            // 交给延迟重试接管，并告诉上层「已处理」，避免它累加连续错误后暂停。
+            // 立刻进缓冲态：用户看到的是「在转圈」，而不是「卡住不动」。
+            store.set(playerStateAtom, PlayerState.Buffering);
+            this.scheduleAutoChangeRetry(musicItem);
+            return true;
         }
         const attempts = this.autoChangeAttempts.get(key) ?? 0;
         if (attempts >= this.MAX_AUTO_CHANGE_ATTEMPTS) return false;
@@ -939,13 +952,41 @@ class TrackPlayer {
         }
     }
 
+    /**
+     * 冷却期结束后的自动重试。
+     * 只对「还是当前这首歌」生效，用户切歌就作废。
+     */
+    private scheduleAutoChangeRetry(musicItem: IMusicItemSlim | IMusic.IMusicItem): void {
+        if (this.autoChangeRetryTimer) return;
+
+        const key = compositeKey(musicItem.platform, String(musicItem.id));
+        const lastAt = this.autoChangeLastAt.get(key) ?? 0;
+        const wait = Math.max(
+            600,
+            this.AUTO_CHANGE_COOLDOWN - (Date.now() - lastAt) + 120,
+        );
+
+        this.autoChangeRetryTimer = setTimeout(() => {
+            this.autoChangeRetryTimer = null;
+            if (!this.isCurrentMusic(musicItem)) return; // 用户切歌了，放弃
+            if (this.autoChanging) return;
+            // 保持缓冲态而不是暂停：用户看到的是「在转圈」，不是「卡死」
+            store.set(playerStateAtom, PlayerState.Buffering);
+            void this.handlePlayError(musicItem as IMusicItemSlim);
+        }, wait);
+    }
+
     private async handlePlayError(musicItem: IMusicItemSlim | null, _error?: any): Promise<void> {
+        // 换源流程自己会处理这个错误，别在外面重复计数
+        if (this.autoChanging) return;
+
         // 自动换源优先：成功则直接返回，不再跳歌/暂停
         if (await this.tryAutoChangeSource(musicItem)) {
             return;
         }
 
-        this.resetProgress();
+        // 同一首歌时保留已知时长：清成 Infinity 会让界面显示 --:--
+        this.resetProgress(true);
         this.consecutiveErrors++;
 
         store.set(qualityAtom, this.getDefaultQuality());
@@ -1028,6 +1069,11 @@ class TrackPlayer {
         // 切到不同歌曲时重置截断续播状态，避免跨歌曲污染（同歌的元数据更新不触发）
         if (!isSameMedia(store.get(currentMusicAtom), musicItem)) {
             this.truncationRetries = 0;
+            // 上一首的换源重试不能带到新歌上
+            if (this.autoChangeRetryTimer) {
+                clearTimeout(this.autoChangeRetryTimer);
+                this.autoChangeRetryTimer = null;
+            }
             this.lastTruncationTime = 0;
         }
         store.set(currentMusicAtom, musicItemToSlim(musicItem));
@@ -1050,8 +1096,18 @@ class TrackPlayer {
         syncKV.remove('player.currentMusic');
     }
 
-    private resetProgress(): void {
-        store.set(progressAtom, { currentTime: 0, duration: Infinity });
+    /**
+     * 重置进度。
+     * @param keepDuration 换源 / 续播这类「歌曲没换」的场景传 true，
+     *   保留已知时长；否则清零成 Infinity（表示未知，界面显示 --:--）。
+     */
+    private resetProgress(keepDuration = false): void {
+        const previous = store.get(progressAtom);
+        const duration =
+            keepDuration && Number.isFinite(previous.duration) && previous.duration > 0
+                ? previous.duration
+                : Infinity;
+        store.set(progressAtom, { currentTime: 0, duration });
         syncKV.remove('player.currentProgress');
     }
 

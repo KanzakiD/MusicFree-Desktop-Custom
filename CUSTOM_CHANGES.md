@@ -111,6 +111,30 @@ README 的差异数字已按新基线重算。下次合并上游新版，仍先�
    元数据时长 `> TRIAL_DURATION_MAX`」→ 走 `handlePlayError` 自动换源。
    真实短歌两个值都小，不会误判。
 
+## C2 修复：换源卡住 / 暂停 / 时长变 `--:--`（2026-12-10）
+
+**现象**：听每日推荐时，VIP 歌自动换源卡住、直接暂停、时长显示 `--:--`；
+手动切一下歌就恢复。
+
+**根因链**（三处叠在一起）：
+1. `tryAutoChangeSource` 在 `AUTO_CHANGE_COOLDOWN`(6s) 冷却期内**直接 return false**
+2. 上层 `handlePlayError` 把 false 当「播放失败」→ `resetProgress()` + `consecutiveErrors++`
+3. 冷却期反复报错，3 次达到 `MAX_CONSECUTIVE_ERRORS` → **Paused**
+4. `resetProgress()` 把 `duration` 设成 `Infinity`，
+   `formatDuration()` 遇非有限值返回 `'--:--'` → **时长消失**
+5. 手动切歌 → `loadSeq` 变化、`consecutiveErrors` 归零 → 恢复
+
+**改法**
+- 冷却期不再返回失败，改为**接管**：立即设 `Buffering` + `scheduleAutoChangeRetry()`，
+  `return true` 告诉上层「已处理」
+- 新增 `autoChangeRetryTimer`，延迟到冷却结束再试；只对当前歌生效，切歌即作废
+- `handlePlayError` 开头加 `if (this.autoChanging) return;`，换源流程内的错误不重复计数
+- `resetProgress(keepDuration = false)`：换源 / 续播传 `true` 保留已知时长，
+  只有切歌才清成 `Infinity`
+
+**教训**：「冷却中」不等于「播放失败」。把内部节流当成失败往上报，
+会让上层的「连续错误 → 暂停」保护机制误触发。
+
 ## C3. 手动换源（右键菜单）
 
 - `components/business/modals/ChangeSourceModal/`（tsx + scss，**新增**）
